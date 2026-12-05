@@ -10,14 +10,19 @@ struct QuadBuilder {
     var margins = Margins()
     let entry: (CellGlyph) -> AtlasEntry?
 
-    func quads(for frame: FrameLayout) -> [QuadInstance] {
+    /// `cursor` moves the drawn cursor off its cell (a glide) and adds fading copies (a
+    /// trail). The character under a block cursor is drawn inverted only once it has landed.
+    func quads(for frame: FrameLayout, cursor: CursorDrawing = CursorDrawing()) -> [QuadInstance] {
         var quads: [QuadInstance] = []
         quads.reserveCapacity(frame.backgrounds.count + frame.glyphs.count + frame.decorations.count + 8)
         for rect in frame.backgrounds { addBackground(rect, in: frame, to: &quads) }
         for glyph in frame.glyphs { add(glyph, to: &quads) }
         for rect in frame.decorations { add(rect, to: &quads) }
-        for rect in frame.cursor { add(rect, to: &quads) }
-        if let glyph = frame.cursorGlyph { add(glyph, to: &quads) }
+        for copy in cursor.trail {
+            for rect in frame.cursor { add(rect, offset: copy.offset, opacity: copy.opacity, to: &quads) }
+        }
+        for rect in frame.cursor { add(rect, offset: cursor.offset, to: &quads) }
+        if cursor.offset == .zero, let glyph = frame.cursorGlyph { add(glyph, to: &quads) }
         return quads
     }
 
@@ -50,12 +55,12 @@ struct QuadBuilder {
         ))
     }
 
-    private func add(_ rect: CellRect, to quads: inout [QuadInstance]) {
-        let left = Float(rect.column) * metrics.width
-        let top = Float(rect.row) * metrics.height
+    private func add(_ rect: CellRect, offset: SIMD2<Float> = .zero, opacity: Float = 1, to quads: inout [QuadInstance]) {
+        let left = Float(rect.column) * metrics.width + offset.x
+        let top = Float(rect.row) * metrics.height + offset.y
         let width = Float(rect.columns) * metrics.width
         let line = metrics.thickness
-        let color = rect.color.simd(opacity: rect.opacity)
+        let color = rect.color.simd(opacity: rect.opacity * opacity)
         func solid(_ x: Float, _ y: Float, _ w: Float, _ h: Float) {
             quads.append(QuadInstance(origin: SIMD2(x, y), size: SIMD2(w, h), color: color, atlas: .zero, kind: QuadInstance.solid))
         }

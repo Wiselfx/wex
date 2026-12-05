@@ -107,6 +107,11 @@ final class TerminalSettings {
         didSet { defaults.set(cursorBlinkSpeed.rawValue, forKey: Key.cursorBlinkSpeed) }
     }
 
+    /// The cursor glides between cells, optionally with a trail.
+    var cursorMotion: CursorMotion.Style {
+        didSet { defaults.set(cursorMotion.rawValue, forKey: Key.cursorMotion) }
+    }
+
     /// Text too close in color to its background is made legible.
     var improvesContrast: Bool {
         didSet { defaults.set(improvesContrast, forKey: Key.improvesContrast) }
@@ -169,8 +174,8 @@ final class TerminalSettings {
         TerminalPreferences(
             cursorStyle: cursorStyle, cursorBlink: cursorBlink, smoothScrolling: smoothScrolling,
             opensKeyboardOnTap: opensKeyboardOnTap, copiesOnSelect: copiesOnSelect,
-            autocorrects: autocorrects, keyRepeat: keyRepeat, blinkSpeed: cursorBlinkSpeed,
-            minimumContrast: improvesContrast ? 3 : 1
+            autocorrects: autocorrects, blinkSpeed: cursorBlinkSpeed, cursorMotion: cursorMotion,
+            minimumContrast: improvesContrast ? 3 : 1, keyRepeat: keyRepeat
         )
     }
 
@@ -197,6 +202,7 @@ final class TerminalSettings {
         static let keyBarLayout = "keyboard.keyBarLayout"
         static let cursorBlinkSpeed = "terminal.cursorBlinkSpeed"
         static let improvesContrast = "terminal.improvesContrast"
+        static let cursorMotion = "terminal.cursorMotion"
         static let colorScheme = "appearance.colorScheme"
         static let tintsWithTheme = "appearance.tintsWithTheme"
         static let darkTheme = "theme.dark"
@@ -240,6 +246,7 @@ final class TerminalSettings {
             .flatMap { try? JSONDecoder().decode(KeyBarLayout.self, from: $0) } ?? .standard).normalized()
         cursorBlinkSpeed = defaults.string(forKey: Key.cursorBlinkSpeed).flatMap(TerminalPreferences.BlinkSpeed.init) ?? .normal
         improvesContrast = defaults.bool(forKey: Key.improvesContrast)
+        cursorMotion = defaults.string(forKey: Key.cursorMotion).flatMap(CursorMotion.Style.init) ?? .glide
         colorScheme = defaults.string(forKey: Key.colorScheme).flatMap(AppColorScheme.init) ?? .system
         tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name

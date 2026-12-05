@@ -70,6 +70,11 @@ struct SettingsView: View {
                         Text("On").tag(TerminalPreferences.CursorBlink.on)
                         Text("Off").tag(TerminalPreferences.CursorBlink.off)
                     }
+                    Picker("Animation", selection: $settings.cursorMotion) {
+                        Text("None").tag(CursorMotion.Style.off)
+                        Text("Glide").tag(CursorMotion.Style.glide)
+                        Text("Glide with Trail").tag(CursorMotion.Style.trail)
+                    }
                     if settings.cursorBlink != .off {
                         Picker("Blink Speed", selection: $settings.cursorBlinkSpeed) {
                             Text("Slow").tag(TerminalPreferences.BlinkSpeed.slow)

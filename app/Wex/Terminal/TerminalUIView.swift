@@ -96,6 +96,10 @@ final class TerminalUIView: UIView {
     /// terminal does not keep the display link running.
     private var blinkTimer: Timer?
     private var cursorBlinkOn = true
+    /// The drawn cursor's glide between cells.
+    private var cursorMotion = CursorMotion()
+    /// History position when the cursor was last placed; scrolling snaps instead of gliding.
+    private var cursorMotionTop: UInt64?
 
     // Selection state (see TerminalUIView+Selection.swift).
     var selectionAnchor: SelectionBounds?
@@ -252,6 +256,10 @@ final class TerminalUIView: UIView {
             render()
             drew = true
         }
+        if !drew, cursorMotion.isMoving(at: CACurrentMediaTime()) {
+            render()
+            drew = true
+        }
         // Sleep when idle so a quiet terminal costs no battery; output and scrolling wake it.
         if drew || restoring || holdPolicy.isHolding || scrollSurface.isMoving {
             idleTicks = 0
@@ -331,9 +339,31 @@ final class TerminalUIView: UIView {
         )
         renderer.draw(
             FrameLayout(rows: drawn, columns: columns, colors: colors, cursor: cursor, minimumContrast: preferences.minimumContrast),
-            in: metalLayer, shift: SIMD2(originX, originY), margins: margins
+            in: metalLayer, shift: SIMD2(originX, originY), margins: margins,
+            cursor: cursorDrawing(for: cursor, cell: SIMD2(cellWidth, cellHeight))
         )
         updateSelectionHandles()
+    }
+
+    /// The glide (and trail) of the cursor toward its cell, in device pixels. Off with Reduce
+    /// Motion; scrolling and a hidden cursor snap instead of gliding.
+    private func cursorDrawing(for cursor: RenderCursor, cell: SIMD2<Float>) -> CursorDrawing {
+        let style = UIAccessibility.isReduceMotionEnabled ? .off : preferences.cursorMotion
+        guard style != .off, let x = cursor.x, let y = cursor.y else { return CursorDrawing() }
+        let target = SIMD2(Double(x), Double(y))
+        let top = boundTerminal?.scrollbar.offset
+        let now = CACurrentMediaTime()
+        if top != cursorMotionTop || !cursor.visible && !cursor.blinking {
+            cursorMotion.snap(to: target)
+            cursorMotionTop = top
+        } else {
+            cursorMotion.move(to: target, at: now)
+        }
+        let scale = SIMD2(Double(cell.x), Double(cell.y))
+        let offset = SIMD2<Float>(cursorMotion.offset(at: now) * scale)
+        guard style == .trail else { return CursorDrawing(offset: offset) }
+        let trail = cursorMotion.trail(at: now).map { (offset: SIMD2<Float>($0.offset * scale), opacity: $0.opacity) }
+        return CursorDrawing(offset: offset, trail: trail)
     }
 
     /// While the terminal has more rows than fit (the view just shrank, the server has not

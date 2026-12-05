@@ -52,6 +52,7 @@ struct TerminalPreferences: Equatable {
     var copiesOnSelect = false
     var autocorrects = false
     var blinkSpeed = BlinkSpeed.normal
+    var cursorMotion = CursorMotion.Style.glide
     /// Minimum WCAG contrast of text against its background; 1 leaves colors as they are.
     var minimumContrast: Double = 1
     /// Hardware keyboards.
