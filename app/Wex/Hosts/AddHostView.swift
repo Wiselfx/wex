@@ -3,6 +3,7 @@ import SwiftUI
 struct AddHostView: View {
     @Environment(HostStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @State private var viaTailnet = true
     @State private var name = ""
     @State private var address = ""
 
@@ -25,8 +26,9 @@ struct AddHostView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("Name", text: $name, prompt: Text(url?.host() ?? "Name"))
+                    Toggle("Via Tailnet", isOn: $viaTailnet)
                 } footer: {
-                    Text("Tailnet name of a wex-server started with `--tailnet NAME`. Scheme and port optional; default http, port 80.")
+                    Text("Address of a wex-server. `--tailnet NAME` serves on NAME.TAILNET.ts.net; scheme and port optional, default http, port 80. Via Tailnet: connect through the in-app tailnet node.")
                 }
             }
             .navigationTitle("Add Server")
@@ -39,7 +41,7 @@ struct AddHostView: View {
                     Button("Add") {
                         guard let url else { return }
                         let label = name.isEmpty ? (url.host() ?? url.absoluteString) : name
-                        store.add(SavedHost(name: label, url: url))
+                        store.add(SavedHost(name: label, url: url, viaTailnet: viaTailnet))
                         dismiss()
                     }
                     .disabled(url == nil)

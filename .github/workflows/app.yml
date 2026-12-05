@@ -105,6 +105,23 @@ jobs:
             | tee "$RUNNER_TEMP/ios-tests.log" \
             | if command -v xcbeautify >/dev/null; then xcbeautify --renderer github-actions; else cat; fi
 
+      - name: Install Go (builds TailscaleKit)
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Cache TailscaleKit
+        id: tailscalekit
+        uses: actions/cache@v4
+        with:
+          path: app/Vendor/TailscaleKit.xcframework
+          key: tailscalekit-${{ hashFiles('tailscale.pin', 'scripts/build-libtailscale.sh') }}
+
+      - name: Build TailscaleKit (libtailscale at tailscale.pin)
+        if: steps.tailscalekit.outputs.cache-hit != 'true'
+        run: scripts/build-libtailscale.sh ios app/Vendor
+
       - name: Generate the Xcode project
         run: |
           brew install xcodegen

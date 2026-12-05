@@ -3,6 +3,7 @@ import SwiftUI
 struct HostListView: View {
     @Environment(HostStore.self) private var store
     @State private var isAdding = false
+    @State private var isShowingTailnet = false
 
     var body: some View {
         NavigationStack {
@@ -35,10 +36,18 @@ struct HostListView: View {
                 BlockListView(host: host)
             }
             .toolbar {
-                Button("Add Server", systemImage: "plus") { isAdding = true }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Tailnet", systemImage: "network") { isShowingTailnet = true }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Server", systemImage: "plus") { isAdding = true }
+                }
             }
             .sheet(isPresented: $isAdding) {
                 AddHostView()
+            }
+            .sheet(isPresented: $isShowingTailnet) {
+                TailnetView()
             }
         }
     }

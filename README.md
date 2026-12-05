@@ -75,6 +75,10 @@ logins. All others are closed and logged. A tagged node has no owner; only
 
 Funnel is never enabled.
 
+App: an in-app TailscaleKit node, device `wex-iphone`, separate from the Tailscale app and
+any VPN profile. Tailnet screen: state, Log In, Start/Stop. Hosts marked Via Tailnet connect
+through it.
+
 ## Security
 
 There is no authentication beyond loopback, Unix socket permissions and tailnet admission.

@@ -11,7 +11,7 @@ iPhone app (Swift)                                  Server (Rust)
 │  snapshot restore, render state,    │◄──────────►│  snapshots, compression, backpressure    │
 │  frame layout, key/paste encoding   │  WebSocket ├──────────────────────────────────────────┤
 │ Metal renderer · UITextInput        │  per block │ listeners: loopback TCP · Unix socket ·  │
-│ TailscaleKit node (planned)         │            │  embedded tailnet node (whois admission) │
+│ TailscaleKit node (in-app tailnet)  │            │  embedded tailnet node (whois admission) │
 └─────────────────────────────────────┘            └──────────────────────────────────────────┘
 ```
 
@@ -33,8 +33,9 @@ The iOS app (`app/Wex/`) holds UI only, one folder per screen:
 
 | Folder | Contents |
 |---|---|
-| `Hosts` | Saved servers. |
+| `Hosts` | Saved servers. Per host: direct, or via the in-app tailnet node. |
 | `Server` | One server's control connection and its block list. |
+| `Tailnet` | In-app TailscaleKit node: start, login state, proxied URLSession. |
 | `Terminal` | An open block. `Rendering/`: all drawing code. `Input/`: hardware keys, key bar, UITextInput (input methods, dictation), touch selection, Copy and Paste. |
 
 Networking, protocol, selection logic and encoders live in WexKit, where they are tested
@@ -135,5 +136,12 @@ per-process credential) yields the peer's login. Admitted: the node owner's logi
 `--tailnet-allow` logins. Others are closed before any request is read. Funnel is never
 enabled.
 
-App side (planned): TailscaleKit, the same libtailscale at the same pin, as an in-app node.
-URLSession traffic goes through its SOCKS5 loopback proxy. No system VPN profile.
+App side: TailscaleKit, libtailscale at the server's pin, as an in-app node named
+`wex-iphone`. Started on first connection to a tailnet host, and at launch once enabled.
+Login: the node's login URL, opened from the Tailnet screen. Connections to tailnet hosts use
+a URLSession routed through the node's SOCKS5 loopback proxy (`ServerEndpoint.session`). No
+system VPN profile. Status JSON parsing (`TailnetStatus`) is in WexClient and tested on
+Linux.
+
+Known gap: iOS may reclaim the node's loopback proxy listener while the app is suspended; the
+session is not yet rebuilt after resume.

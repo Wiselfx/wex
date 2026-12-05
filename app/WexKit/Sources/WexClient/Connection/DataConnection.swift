@@ -13,9 +13,9 @@ public actor DataConnection {
     private var receiver: Task<Void, Never>?
 
     /// Opens the data socket for a ticket from `block.attach`.
-    public init(endpoint: ServerEndpoint, attach: AttachResult, session: URLSession = .shared) throws(ClientError) {
+    public init(endpoint: ServerEndpoint, attach: AttachResult) throws(ClientError) {
         guard let url = endpoint.dataURL(for: attach) else { throw .badEndpoint }
-        task = session.webSocketTask(with: url, protocols: [Wire.dataSubprotocol])
+        task = endpoint.session.webSocketTask(with: url, protocols: [Wire.dataSubprotocol])
         (frames, sink) = AsyncThrowingStream.makeStream(bufferingPolicy: .unbounded)
     }
 

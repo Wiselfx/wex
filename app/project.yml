@@ -30,6 +30,9 @@ targets:
         product: Ghostty
       - package: WexKit
         product: WexProtocol
+      # In-app tailnet node; built by scripts/build-libtailscale.sh ios app/Vendor.
+      - framework: Vendor/TailscaleKit.xcframework
+        embed: true
     info:
       path: Wex/Info.plist
       properties:

@@ -19,9 +19,9 @@ public actor ControlClient {
     private var helloSeq: UInt64 = 0
     private var failure: ClientError?
 
-    public init(endpoint: ServerEndpoint, session: URLSession = .shared) throws(ClientError) {
+    public init(endpoint: ServerEndpoint) throws(ClientError) {
         guard let url = endpoint.controlURL else { throw .badEndpoint }
-        task = session.webSocketTask(with: url, protocols: [Wire.controlSubprotocol])
+        task = endpoint.session.webSocketTask(with: url, protocols: [Wire.controlSubprotocol])
         (events, eventSink) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1024))
     }
 

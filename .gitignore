@@ -11,6 +11,7 @@ xcuserdata/
 /app/WexKit/Vendor/GhosttyVt.xcframework/
 /app/WexKit/Vendor/linux/
 /app/WexKit/Vendor/build/
+/app/Vendor/
 
 # OS
 .DS_Store

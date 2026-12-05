@@ -7,19 +7,25 @@ import WexProtocol
 @MainActor
 @Observable
 final class ServerSession {
-    let endpoint: ServerEndpoint
+    /// Set at connect time; tailnet hosts get a session routed through the in-app node.
+    private(set) var endpoint: ServerEndpoint
     private(set) var state: ConnectionState = .connecting
     private(set) var blocks: [BlockInfo] = []
     private var control: ControlClient?
+    private let host: SavedHost
 
     init(host: SavedHost) {
+        self.host = host
         endpoint = ServerEndpoint(baseURL: host.url)
     }
 
     /// Connects, lists blocks and follows server events until cancelled or disconnected.
-    func run() async {
+    func run(tailnet: Tailnet) async {
         state = .connecting
         do {
+            if host.viaTailnet {
+                endpoint = ServerEndpoint(baseURL: host.url, session: try await tailnet.connectedSession())
+            }
             let control = try ControlClient(endpoint: endpoint)
             self.control = control
             let hello = try await control.connect(as: Software(name: "wex-ios", version: Self.appVersion))

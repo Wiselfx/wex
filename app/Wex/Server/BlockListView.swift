@@ -3,6 +3,7 @@ import WexProtocol
 
 struct BlockListView: View {
     @State private var session: ServerSession
+    @Environment(Tailnet.self) private var tailnet
     @State private var openBlock: BlockInfo?
     @State private var actionError = ""
     @State private var isShowingError = false
@@ -56,7 +57,7 @@ struct BlockListView: View {
             Text(actionError)
         }
         .task(id: attempt) {
-            await session.run()
+            await session.run(tailnet: tailnet)
         }
     }
 

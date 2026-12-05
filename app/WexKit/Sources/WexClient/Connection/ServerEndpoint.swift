@@ -1,13 +1,21 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import WexProtocol
 
-/// Where a Wex server is reachable, e.g. `https://box.tailnet.ts.net` (via `tailscale serve`)
-/// or `http://127.0.0.1:7650`.
+/// A Wex server address and the URLSession that reaches it.
+///
+/// `baseURL`: e.g. `http://wex.tail1234.ts.net` (`wex-server --tailnet wex`) or
+/// `http://127.0.0.1:7650`. `session`: `.shared`, or a session routed through an in-app
+/// tailnet node. Every connection to the server uses `session`.
 public struct ServerEndpoint: Hashable, Sendable {
     public let baseURL: URL
+    public let session: URLSession
 
-    public init(baseURL: URL) {
+    public init(baseURL: URL, session: URLSession = .shared) {
         self.baseURL = baseURL
+        self.session = session
     }
 
     var controlURL: URL? { webSocketURL(path: Wire.controlPath) }
