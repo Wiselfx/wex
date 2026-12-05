@@ -39,6 +39,27 @@ public final class MouseEncoder {
         return encodeEvent()
     }
 
+    public enum Button: Sendable {
+        case left, right
+    }
+
+    /// A click at pixel position (`x`, `y`): press, then release. Empty when the program
+    /// does not track the mouse.
+    public func click(_ button: Button = .left, x: Float, y: Float, geometry: MouseGeometry, for terminal: Terminal) -> [UInt8] {
+        configure(geometry, for: terminal)
+        _ = ghostty_mouse_event_set_button(event, button == .left ? GHOSTTY_MOUSE_BUTTON_LEFT : GHOSTTY_MOUSE_BUTTON_RIGHT)
+        _ = ghostty_mouse_event_set_mods(event, 0)
+        _ = ghostty_mouse_event_set_position(event, GhosttyMousePosition(x: x, y: y))
+        _ = ghostty_mouse_event_set_action(event, GHOSTTY_MOUSE_ACTION_PRESS)
+        var pressed = true
+        _ = ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed)
+        let press = encodeEvent()
+        _ = ghostty_mouse_event_set_action(event, GHOSTTY_MOUSE_ACTION_RELEASE)
+        pressed = false
+        _ = ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed)
+        return press + encodeEvent()
+    }
+
     private func configure(_ geometry: MouseGeometry, for terminal: Terminal) {
         _ = ghostty_mouse_encoder_set_from_terminal(encoder, terminal.handle)
         var size = GhosttyMouseEncoderSize()

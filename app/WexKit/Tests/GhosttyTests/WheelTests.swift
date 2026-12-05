@@ -1,7 +1,7 @@
 import Testing
 @testable import Ghostty
 
-@Suite("Wheel input")
+@Suite("Mouse input")
 struct WheelTests {
     let geometry = MouseGeometry(screenWidth: 800, screenHeight: 480, cellWidth: 10, cellHeight: 20)
 
@@ -34,5 +34,13 @@ struct WheelTests {
         // Column 3, row 2 (1-based in SGR) for pixel (25, 30) with 10x20 cells.
         #expect(tracked.wheelInput(lines: -1, x: 25, y: 30, geometry: geometry, encoder: encoder) == Array("\u{1B}[<64;3;2M".utf8))
         #expect(tracked.wheelInput(lines: 2, x: 25, y: 30, geometry: geometry, encoder: encoder) == Array("\u{1B}[<65;3;2M\u{1B}[<65;3;2M".utf8))
+    }
+
+    @Test func tapsAreClicksOnlyWhenTracked() throws {
+        let encoder = try MouseEncoder()
+        #expect(encoder.click(x: 25, y: 30, geometry: geometry, for: try terminal("")).isEmpty)
+        let tracked = try terminal("\u{1B}[?1000h\u{1B}[?1006h")
+        #expect(encoder.click(x: 25, y: 30, geometry: geometry, for: tracked) == Array("\u{1B}[<0;3;2M\u{1B}[<0;3;2m".utf8))
+        #expect(encoder.click(.right, x: 5, y: 5, geometry: geometry, for: tracked) == Array("\u{1B}[<2;1;1M\u{1B}[<2;1;1m".utf8))
     }
 }

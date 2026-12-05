@@ -136,6 +136,9 @@ final class TerminalUIView: UIView {
             metalLayer.contentsGravity = .topLeft
         }
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        let twoFingerTap = UITapGestureRecognizer(target: self, action: #selector(twoFingerTapped(_:)))
+        twoFingerTap.numberOfTouchesRequired = 2
+        addGestureRecognizer(twoFingerTap)
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(selectText(_:))))
         addGestureRecognizer(pinch)
         for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
@@ -463,9 +466,26 @@ final class TerminalUIView: UIView {
     }
 
     private func sendWheel(lines: Int, to terminal: Terminal) {
-        guard lines != 0, let mouseEncoder, let grid = lastGrid, let metalLayer else { return }
+        guard lines != 0, let mouseEncoder, let target = mouseTarget(scrollSurface.panGestureRecognizer.location(in: self)) else { return }
+        let bytes = terminal.wheelInput(lines: lines, x: target.pixel.x, y: target.pixel.y, geometry: target.geometry, encoder: mouseEncoder)
+        if let bytes, !bytes.isEmpty { onInput?(bytes) }
+    }
+
+    /// A tap as a mouse click, when the program tracks the mouse. True when sent.
+    func sendClick(at location: CGPoint, _ button: MouseEncoder.Button = .left) -> Bool {
+        guard let terminal = mirror?.terminal, terminal.isMouseTracking, let mouseEncoder,
+              let target = mouseTarget(location)
+        else { return false }
+        let bytes = mouseEncoder.click(button, x: target.pixel.x, y: target.pixel.y, geometry: target.geometry, for: terminal)
+        guard !bytes.isEmpty else { return false }
+        onInput?(bytes)
+        return true
+    }
+
+    /// Surface geometry and the grid-relative pixel position of `location`, for mouse reports.
+    private func mouseTarget(_ location: CGPoint) -> (geometry: MouseGeometry, pixel: SIMD2<Float>)? {
+        guard let grid = lastGrid, let metalLayer else { return nil }
         let scale = traitCollection.displayScale
-        let location = scrollSurface.panGestureRecognizer.location(in: self)
         let point = CGPoint(x: max(location.x - gridOrigin.x, 0), y: max(location.y - gridOrigin.y + rowShift, 0))
         let geometry = MouseGeometry(
             screenWidth: UInt32(metalLayer.drawableSize.width),
@@ -473,11 +493,7 @@ final class TerminalUIView: UIView {
             cellWidth: grid.cellWidthPx,
             cellHeight: grid.cellHeightPx
         )
-        let bytes = terminal.wheelInput(
-            lines: lines, x: Float(point.x * scale), y: Float(point.y * scale),
-            geometry: geometry, encoder: mouseEncoder
-        )
-        if let bytes, !bytes.isEmpty { onInput?(bytes) }
+        return (geometry, SIMD2(Float(point.x * scale), Float(point.y * scale)))
     }
 
     /// The terminal's own gestures (tap, long press) leave touches on a selection handle to

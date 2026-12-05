@@ -70,7 +70,8 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         }
     }
 
-    /// A tap clears a selection, offers a link, or brings up the keyboard.
+    /// A tap clears a selection, clicks in a program that tracks the mouse, offers a link,
+    /// or brings up the keyboard.
     @objc func tapped(_ gesture: UITapGestureRecognizer) {
         forgetTyped()
         if let terminal = mirror?.terminal, terminal.hasSelection {
@@ -80,11 +81,20 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             return
         }
         let location = gesture.location(in: self)
+        if sendClick(at: location) {
+            if preferences.opensKeyboardOnTap, !isFirstResponder { becomeFirstResponder() }
+            return
+        }
         if let link = link(at: location) {
             editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: LinkBox(link), sourcePoint: location))
             return
         }
         if preferences.opensKeyboardOnTap { becomeFirstResponder() }
+    }
+
+    /// A two-finger tap: a right click in a program that tracks the mouse.
+    @objc func twoFingerTapped(_ gesture: UITapGestureRecognizer) {
+        _ = sendClick(at: gesture.location(in: self), .right)
     }
 
     /// A selection gesture ended: copy if set to, and offer the edit menu.
