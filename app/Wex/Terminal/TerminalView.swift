@@ -17,6 +17,7 @@ struct TerminalView: UIViewRepresentable {
         view.onKey = { [session] in session.press($0) }
         view.onGridSize = { [session] in session.gridChanged(to: $0) }
         view.onPaste = { [session] in session.paste($0) }
+        view.onPasteImage = { [session] in session.insertImage($0) }
         view.onInput = { [session] in session.send(input: $0) }
         view.font = settings.font
         view.preferences = settings.preferences

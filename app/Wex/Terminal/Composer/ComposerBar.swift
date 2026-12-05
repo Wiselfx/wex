@@ -1,43 +1,83 @@
 import SwiftUI
 
 /// A text box over the bottom of the terminal for writing input with the system's text
-/// tools: autocorrect, dictation, selection, paste. Send pastes the text into the terminal
-/// (bracketed when the program asks for it) and presses Return. The draft stays with the
-/// session while the box is closed.
+/// tools: autocorrect, dictation, selection, paste. Photos and files can be attached; they
+/// upload at once, and Send adds their server paths after the text. Send pastes into the
+/// terminal (bracketed when the program asks for it) and presses Return. The draft stays
+/// with the session while the box is closed.
 struct ComposerBar: View {
     @Bindable var session: TerminalSession
     @FocusState private var focused: Bool
+    @State private var source: AttachmentSource?
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            Button("Close Composer", systemImage: "xmark") { session.isComposing = false }
+        VStack(alignment: .leading, spacing: 4) {
+            if !session.attachments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(session.attachments) { attachment in
+                            AttachmentChip(attachment: attachment) {
+                                withAnimation(.snappy) { session.removeAttachment(attachment.id) }
+                            }
+                            .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
+                }
+                .scrollIndicators(.hidden)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                Button("Close Composer", systemImage: "xmark") { session.isComposing = false }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .frame(width: 36, height: 36)
+                Menu("Attach", systemImage: "paperclip") {
+                    Button("Photo Library", systemImage: "photo.on.rectangle") { source = .photos }
+                    Button("Files", systemImage: "folder") { source = .files }
+                    if UIPasteboard.general.hasImages {
+                        Button("Paste Image", systemImage: "doc.on.clipboard", action: pasteImage)
+                    }
+                }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .frame(width: 36, height: 36)
-            TextField("Input", text: $session.draft, axis: .vertical)
-                .lineLimit(1...8)
-                .focused($focused)
-                .textInputAutocapitalization(.sentences)
-                .padding(.vertical, 8)
-                .submitLabel(.return)
-            Button("Send", systemImage: "arrow.up.circle.fill", action: send)
-                .labelStyle(.iconOnly)
-                .font(.title2)
-                .buttonStyle(.borderless)
-                .frame(width: 36, height: 36)
-                .disabled(session.draft.isEmpty)
-                .keyboardShortcut(.return, modifiers: .command)
+                TextField("Input", text: $session.draft, axis: .vertical)
+                    .lineLimit(1...8)
+                    .focused($focused)
+                    .textInputAutocapitalization(.sentences)
+                    .padding(.vertical, 8)
+                    .submitLabel(.return)
+                Button("Send", systemImage: "arrow.up.circle.fill", action: send)
+                    .labelStyle(.iconOnly)
+                    .font(.title2)
+                    .buttonStyle(.borderless)
+                    .frame(width: 36, height: 36)
+                    .disabled(!session.canSendDraft)
+                    .keyboardShortcut(.return, modifiers: .command)
+            }
         }
         .padding(.horizontal, 6)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(.horizontal, 8)
         .padding(.bottom, 6)
+        .animation(.snappy, value: session.attachments.map(\.id))
         .onAppear { focused = true }
         .sensoryFeedback(.impact(weight: .light), trigger: session.sentDrafts)
+        .attachmentPickers(source: $source) { session.attach($0) } failed: { session.uploadError = $0 }
     }
 
     private func send() {
         session.sendDraft()
         focused = true
+    }
+
+    private func pasteImage() {
+        guard let image = UIPasteboard.general.image else { return }
+        do throws(AttachmentImporter.Failure) {
+            session.attach([try AttachmentImporter.image(image)])
+        } catch {
+            session.uploadError = error.errorDescription
+        }
     }
 }

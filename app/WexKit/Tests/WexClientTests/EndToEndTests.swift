@@ -71,6 +71,28 @@ struct EndToEndTests {
         await control.close()
     }
 
+    @Test func uploadsLandAtTheReturnedPath() async throws {
+        let server = try await TestServer()
+        let control = try ControlClient(endpoint: server.endpoint)
+        _ = try await control.connect(as: Software(name: "wex-tests", version: "0"))
+        let info = try await control.call(.blockCreate(BlockCreate(cols: 80, rows: 24)), returning: BlockInfo.self)
+        let file = FileManager.default.temporaryDirectory.appending(path: "wex-upload-\(UInt32.random(in: 0...UInt32.max)).txt")
+        let bytes = Data("hello from swift".utf8)
+        try bytes.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let reservation = try await control.call(
+            .blockUpload(BlockUpload(block: info.id, name: "note 1.txt", size: UInt64(bytes.count))),
+            returning: UploadResult.self
+        )
+        #expect(reservation.path.hasSuffix("/note 1.txt"))
+        try await Uploader(endpoint: server.endpoint).upload(file, to: reservation)
+        #expect(try Data(contentsOf: URL(filePath: reservation.path)) == bytes)
+        await #expect(throws: ClientError.uploadFailed(403)) {
+            try await Uploader(endpoint: server.endpoint).upload(file, to: reservation)
+        }
+        await control.close()
+    }
+
     @Test func serverErrorsSurfaceAsTypedErrors() async throws {
         let server = try await TestServer()
         let control = try ControlClient(endpoint: server.endpoint)

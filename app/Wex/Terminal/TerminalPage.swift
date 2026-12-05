@@ -9,6 +9,7 @@ struct TerminalPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(TerminalSettings.self) private var settings
     @State private var composerHeight: CGFloat = 0
+    @State private var insertSource: AttachmentSource?
     @Environment(\.colorScheme) private var colorScheme
     private let block: BlockInfo
     private let server: ServerSession
@@ -35,7 +36,13 @@ struct TerminalPage: View {
             )
                 .ignoresSafeArea(.keyboard)
                 .ignoresSafeArea(.container, edges: .bottom)
-                .overlay(alignment: .top) { banner }
+                .overlay(alignment: .top) {
+                    VStack {
+                        banner
+                        if !session.inserting.isEmpty { UploadBanner(attachments: session.inserting) }
+                    }
+                    .animation(.snappy, value: session.inserting.isEmpty)
+                }
             if session.isComposing {
                 ComposerBar(session: session)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
@@ -55,6 +62,10 @@ struct TerminalPage: View {
                 }
                 Menu("More", systemImage: "ellipsis") {
                     Section {
+                        Button("Insert Photo…", systemImage: "photo") { insertSource = .photos }
+                        Button("Insert File…", systemImage: "doc") { insertSource = .files }
+                    }
+                    Section {
                         Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
                         Button("Next Prompt", systemImage: "chevron.down") { session.perform?(.nextPrompt) }
                     }
@@ -65,6 +76,13 @@ struct TerminalPage: View {
                 }
                 .menuActionDismissBehavior(.disabled)
             }
+        }
+        .attachmentPickers(source: $insertSource) { attachments in
+            Task { await session.insert(attachments) }
+        } failed: { session.uploadError = $0 }
+        .alert("Upload Failed", isPresented: hasUploadError) {
+        } message: {
+            Text(session.uploadError ?? "")
         }
         .onAppear {
             server.shownBlock = block.id
@@ -81,6 +99,10 @@ struct TerminalPage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { session.resume() }
         }
+    }
+
+    private var hasUploadError: Binding<Bool> {
+        Binding { session.uploadError != nil } set: { if !$0 { session.uploadError = nil } }
     }
 
     /// The block's current name, title or program.

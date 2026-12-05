@@ -97,6 +97,14 @@ fn state_dir() -> PathBuf {
         .join("wex")
 }
 
+fn cache_dir() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("wex")
+}
+
 fn default_socket() -> PathBuf {
     state_dir().join("server.sock")
 }
@@ -153,6 +161,7 @@ async fn run() -> anyhow::Result<()> {
     };
     let app = App::new(Config {
         shell_integration,
+        uploads_dir: cache_dir().join("uploads"),
         max_blocks: args.max_blocks,
         scrollback_bytes: args.scrollback_mib * 1024 * 1024,
         default_command: args.command.clone(),

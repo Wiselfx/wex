@@ -9,6 +9,8 @@ public enum ControlCall: Hashable, Sendable {
     case blockAttach(BlockAttach)
     /// Sets the block's name; an empty name removes it.
     case blockRename(BlockRename)
+    /// Reserves a file upload; see ``UploadResult``.
+    case blockUpload(BlockUpload)
 
     public var method: String {
         switch self {
@@ -19,6 +21,7 @@ public enum ControlCall: Hashable, Sendable {
         case .blockClose: "block.close"
         case .blockAttach: "block.attach"
         case .blockRename: "block.rename"
+        case .blockUpload: "block.upload"
         }
     }
 }

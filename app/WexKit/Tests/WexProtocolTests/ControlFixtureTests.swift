@@ -18,6 +18,7 @@ struct ControlFixtureTests {
             ("request-block-create", .init(id: 3, call: .blockCreate(BlockCreate(cwd: "/home/me", env: ["LANG": "en_US.UTF-8"], cols: 80, rows: 24)))),
             ("request-block-attach", .init(id: 4, call: .blockAttach(BlockAttach(block: block, size: TerminalSize(cols: 46, rows: 30, cellWidthPx: 17, cellHeightPx: 36))))),
             ("request-block-rename", .init(id: 9, call: .blockRename(BlockRename(block: block, name: "build")))),
+            ("request-block-upload", .init(id: 10, call: .blockUpload(BlockUpload(block: block, name: "shot.png", size: 48213)))),
         ]
         for (name, request) in cases {
             let expected = try Fixtures.canonicalJSON(try Fixtures.data("control/\(name).json"))
@@ -38,6 +39,17 @@ struct ControlFixtureTests {
         #expect(hello.seq == 17)
         #expect(hello.limits.scrollbackBytes == 64 << 20)
         #expect(hello.hostname == "devbox")
+    }
+
+    @Test func uploadResponse() throws {
+        guard case .response(10, .success(let raw)) = try ServerMessage.parse(try Fixtures.data("control/response-block-upload.json")) else {
+            Issue.record("not a successful response")
+            return
+        }
+        let upload = try ServerMessage.decodeResult(UploadResult.self, from: raw)
+        #expect(upload.url == "/api/upload")
+        #expect(upload.ticket == "9a1b2c3d4e5f60718293a4b5c6d7e8f9")
+        #expect(upload.path.hasSuffix("/shot.png"))
     }
 
     @Test func blockResponses() throws {

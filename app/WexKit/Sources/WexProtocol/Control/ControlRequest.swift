@@ -23,6 +23,7 @@ public struct ControlRequest: Hashable, Sendable, Encodable {
         case .blockAttach(let p): try c.encode(p, forKey: .params)
         case .blockCreate(let p): try c.encode(p, forKey: .params)
         case .blockRename(let p): try c.encode(p, forKey: .params)
+        case .blockUpload(let p): try c.encode(p, forKey: .params)
         }
     }
 }

@@ -239,6 +239,85 @@ async fn hello_is_required_and_revisions_are_checked() {
     assert_eq!(err["code"], "bad_request");
 }
 
+/// Plain HTTP/1.1 PUT; returns the status code.
+async fn http_put(addr: SocketAddr, target: &str, body: &[u8]) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut tcp = TcpStream::connect(addr).await.unwrap();
+    let head = format!(
+        "PUT {target} HTTP/1.1\r\nHost: {addr}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    tcp.write_all(body).await.unwrap();
+    let mut response = Vec::new();
+    let _ = tcp.read_to_end(&mut response).await;
+    let text = String::from_utf8_lossy(&response);
+    text.split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn uploads_land_whole_at_the_returned_path() {
+    let (addr, _app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let info = c
+        .call("block.create", json!({"cols": 80, "rows": 24}))
+        .await
+        .unwrap();
+    let block = info["id"].as_str().unwrap().to_owned();
+
+    let r = c
+        .call(
+            "block.upload",
+            json!({"block": block, "name": "../shot 1.png", "size": 5}),
+        )
+        .await
+        .unwrap();
+    let path = std::path::PathBuf::from(r["path"].as_str().unwrap());
+    assert_eq!(path.file_name().unwrap(), "shot 1.png");
+    assert!(!path.exists(), "no file before its bytes arrive");
+    let target = format!(
+        "{}?ticket={}",
+        r["url"].as_str().unwrap(),
+        r["ticket"].as_str().unwrap()
+    );
+    assert_eq!(http_put(addr, &target, b"hello").await, 204);
+    assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+    // Tickets work once.
+    assert_eq!(http_put(addr, &target, b"hello").await, 403);
+
+    // Short and long bodies leave nothing behind.
+    for body in [&b"hi"[..], &b"hello world"[..]] {
+        let r = c
+            .call(
+                "block.upload",
+                json!({"block": block, "name": "x.txt", "size": 5}),
+            )
+            .await
+            .unwrap();
+        let target = format!(
+            "{}?ticket={}",
+            r["url"].as_str().unwrap(),
+            r["ticket"].as_str().unwrap()
+        );
+        let status = http_put(addr, &target, body).await;
+        assert!(status == 400 || status == 413, "{status}");
+        let path = std::path::PathBuf::from(r["path"].as_str().unwrap());
+        assert!(!path.parent().unwrap().exists());
+    }
+
+    let r = c
+        .call(
+            "block.upload",
+            json!({"block": block, "name": "big", "size": u64::MAX}),
+        )
+        .await;
+    assert_eq!(r.unwrap_err()["code"], "bad_request");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn attach_with_size_snapshots_at_that_size() {
     let (addr, _app) = start_server().await;

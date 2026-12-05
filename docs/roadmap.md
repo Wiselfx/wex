@@ -24,7 +24,8 @@ Phases. ✅ done, ⏳ open.
 - **P3.5, activity.** ✅ Program status (OSC 7501), progress, notifications, foreground
   process; block list with program marks and status; local notifications; rename; block
   switching (title menu, two-finger swipe, keys). ✅ Shell integration for zsh, bash and fish;
-  prompt jumps. ⏳ File and photo upload, command palette, QR pairing.
+  prompt jumps. ✅ Photo and file upload: insert paths into the terminal, composer
+  attachments, pasted images. ⏳ Command palette, QR pairing, downloads.
 - **P4, multiplexer and durability.** Sessions, windows, panes. `wex-ptyd`: programs survive
   upgrades. Restore after reboot.
 - **P5, extras.** Program status badges, resume records, `wex` CLI, `wex img` (SVG), SSH

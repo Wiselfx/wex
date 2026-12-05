@@ -134,7 +134,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
                 self?.copySelection()
             })
         }
-        if UIPasteboard.general.hasStrings {
+        if UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages {
             actions.append(UIAction(title: String(localized: "Paste"), image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in
                 self?.pasteClipboard()
             })
@@ -150,10 +150,15 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         contentChanged()
     }
 
+    /// Text is pasted; an image without text is uploaded and its path typed.
     func pasteClipboard() {
-        guard let text = UIPasteboard.general.string, !text.isEmpty else { return }
-        mirror?.terminal?.clearSelection()
-        onPaste?(text)
+        let pasteboard = UIPasteboard.general
+        if let text = pasteboard.string, !text.isEmpty {
+            mirror?.terminal?.clearSelection()
+            onPaste?(text)
+        } else if let image = pasteboard.image {
+            onPasteImage?(image)
+        }
     }
 
     /// Puts the handles on the selection's ends, or hides them.

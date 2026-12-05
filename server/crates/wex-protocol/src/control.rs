@@ -43,6 +43,9 @@ pub enum Call {
     /// Sets the block's name; an empty name removes it.
     #[serde(rename = "block.rename")]
     BlockRename(BlockRename),
+    /// Reserves a file upload for paths typed into the block; see [`UploadResult`].
+    #[serde(rename = "block.upload")]
+    BlockUpload(BlockUpload),
 }
 
 impl Call {
@@ -55,6 +58,7 @@ impl Call {
             Call::BlockClose(_) => "block.close",
             Call::BlockAttach(_) => "block.attach",
             Call::BlockRename(_) => "block.rename",
+            Call::BlockUpload(_) => "block.upload",
         }
     }
 }
@@ -114,6 +118,15 @@ pub struct BlockAttach {
 pub struct BlockRename {
     pub block: BlockId,
     pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockUpload {
+    pub block: BlockId,
+    /// File name; only its last path component is used.
+    pub name: String,
+    /// Exact size in bytes.
+    pub size: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,6 +239,15 @@ pub struct BlockListResult {
 pub struct AttachResult {
     /// One-time, short-lived ticket: open `path?ticket=<ticket>` with the data subprotocol.
     pub ticket: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadResult {
+    /// One-time ticket: `PUT url?ticket=<ticket>` with exactly `size` bytes. Valid 120 s.
+    pub ticket: String,
+    pub url: String,
+    /// Absolute path of the file on the server once the PUT succeeds.
     pub path: String,
 }
 

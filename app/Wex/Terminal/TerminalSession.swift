@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Ghostty
 import Observation
 import WexClient
@@ -17,6 +18,12 @@ final class TerminalSession {
     var draft = ""
     /// Drafts sent so far (drives feedback).
     private(set) var sentDrafts = 0
+    /// The composer's attachments; uploads start when attached, paths go with the draft.
+    private(set) var attachments: [Attachment] = []
+    /// Files being uploaded for direct insertion into the terminal.
+    private(set) var inserting: [Attachment] = []
+    /// The last upload failure, for an alert.
+    var uploadError: String?
     /// Called when frames change the mirror, so the view can wake its display link.
     @ObservationIgnored var onActivity: (() -> Void)?
     /// Gives the terminal keyboard focus (set by the view).
@@ -29,12 +36,16 @@ final class TerminalSession {
     @ObservationIgnored var onSwitchBlock: ((BlockSwitch) -> Void)?
 
     @ObservationIgnored private let link: BlockLink
+    @ObservationIgnored private let server: ServerSession
+    @ObservationIgnored private let block: BlockID
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private let keys = try? KeyEncoder()
 
     var mirror: BlockMirror { link.mirror }
 
     init(server: ServerSession, block: BlockID) {
+        self.server = server
+        self.block = block
         link = BlockLink(endpoint: server.endpoint) { [server] size in
             try await server.attach(block, size: size)
         }
@@ -109,13 +120,102 @@ final class TerminalSession {
         send(terminal.encodePaste(text))
     }
 
-    /// Sends the composer's text as a paste followed by Return, and clears it.
+    /// The draft can be sent: text or attachments, every upload finished.
+    var canSendDraft: Bool {
+        (!draft.isEmpty || !attachments.isEmpty) && attachments.allSatisfy(\.isFinished)
+    }
+
+    /// Sends the composer's text, followed by the paths of its uploaded attachments, as a
+    /// paste and Return; clears both.
     func sendDraft() {
-        guard !draft.isEmpty else { return }
-        paste(draft)
+        guard canSendDraft else { return }
+        let paths = ShellQuote.words(attachments.compactMap(\.path))
+        let text = [draft, paths].filter { !$0.isEmpty }.joined(separator: draft.hasSuffix(" ") ? "" : " ")
+        guard !text.isEmpty else { return }
+        paste(text.hasSuffix(" ") ? String(text.dropLast()) : text)
         press(KeyPress(key: .enter, text: "\r"))
         draft = ""
+        for attachment in attachments { attachment.discard() }
+        attachments = []
         sentDrafts += 1
+    }
+
+    // MARK: Uploads
+
+    /// Adds attachments to the composer and starts their uploads.
+    func attach(_ new: [Attachment]) {
+        guard attachments.count + new.count <= AttachmentImporter.maxCount else {
+            uploadError = AttachmentImporter.Failure.tooMany.errorDescription
+            new.forEach { $0.discard() }
+            return
+        }
+        attachments += new
+        for attachment in new {
+            Task { await upload(attachment.id, in: .composer) }
+        }
+    }
+
+    /// Uploads a pasted image and types its path.
+    func insertImage(_ image: UIImage) {
+        do throws(AttachmentImporter.Failure) {
+            let attachment = try AttachmentImporter.image(image)
+            Task { await insert([attachment]) }
+        } catch {
+            uploadError = error.errorDescription
+        }
+    }
+
+    func removeAttachment(_ id: Attachment.ID) {
+        attachments.first { $0.id == id }?.discard()
+        attachments.removeAll { $0.id == id }
+    }
+
+    /// Uploads files and types their paths into the terminal, in order, once all arrived.
+    func insert(_ new: [Attachment]) async {
+        guard !new.isEmpty else { return }
+        inserting += new
+        await withTaskGroup { group in
+            for attachment in new {
+                group.addTask { await self.upload(attachment.id, in: .insertion) }
+            }
+        }
+        let done = inserting.filter { item in new.contains { $0.id == item.id } }
+        inserting.removeAll { item in new.contains { $0.id == item.id } }
+        let paths = done.compactMap(\.path)
+        if !paths.isEmpty { paste(ShellQuote.words(paths)) }
+        done.forEach { $0.discard() }
+    }
+
+    private enum UploadList {
+        case composer
+        case insertion
+    }
+
+    private func upload(_ id: Attachment.ID, in list: UploadList) async {
+        guard let attachment = (list == .composer ? attachments : inserting).first(where: { $0.id == id }) else { return }
+        setState(.uploading(0), of: id, in: list)
+        do {
+            let path = try await server.upload(attachment.file, name: attachment.name, size: attachment.size, for: block) { fraction in
+                Task { @MainActor [weak self] in self?.setState(.uploading(fraction), of: id, in: list, onlyWhileUploading: true) }
+            }
+            setState(.uploaded(path), of: id, in: list)
+        } catch {
+            setState(.failed(error.localizedDescription), of: id, in: list)
+            uploadError = String(localized: "\(attachment.name): \(error.localizedDescription)")
+        }
+    }
+
+    private func setState(_ state: Attachment.State, of id: Attachment.ID, in list: UploadList, onlyWhileUploading: Bool = false) {
+        func update(_ items: inout [Attachment]) {
+            guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+            // Late progress reports must not undo the result.
+            if onlyWhileUploading, items[index].isFinished { return }
+            items[index].state = state
+        }
+        switch list {
+        case .composer: update(&attachments)
+        case .insertion: update(&inserting)
+        }
     }
 
     /// Input the view already encoded (wheel reports, alternate-scroll keys). Leaves the

@@ -6,6 +6,8 @@ pub struct Config {
     pub scrollback_bytes: usize,
     /// Program for blocks created without a command. Empty means the login shell.
     pub default_command: Vec<String>,
+    /// Where uploaded files are kept.
+    pub uploads_dir: std::path::PathBuf,
     /// Integration scripts for the login shell (prompt marks, working directory, title).
     pub shell_integration: Option<crate::shell::ShellIntegration>,
     /// Size of record-aligned history chunks sent after the snapshot head.
@@ -19,6 +21,7 @@ impl Default for Config {
             scrollback_bytes: 64 * 1024 * 1024,
             default_command: Vec::new(),
             shell_integration: None,
+            uploads_dir: std::env::temp_dir().join("wex-uploads"),
             snapshot_chunk_bytes: 256 * 1024,
         }
     }

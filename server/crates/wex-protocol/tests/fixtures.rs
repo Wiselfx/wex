@@ -191,6 +191,28 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             }),
         ),
         (
+            "request-block-upload",
+            v(&Request {
+                id: 10,
+                call: Call::BlockUpload(BlockUpload {
+                    block: block(),
+                    name: "shot.png".into(),
+                    size: 48213,
+                }),
+            }),
+        ),
+        (
+            "response-block-upload",
+            v(&ServerMessage::Response(Response::ok(
+                10,
+                &UploadResult {
+                    ticket: "9a1b2c3d4e5f60718293a4b5c6d7e8f9".into(),
+                    url: "/api/upload".into(),
+                    path: "/home/user/.cache/wex/uploads/0193a5e27c4f/shot.png".into(),
+                },
+            ))),
+        ),
+        (
             "event-block-updated",
             v(&ServerMessage::Event(Event {
                 seq: 19,

@@ -49,6 +49,8 @@ final class TerminalUIView: UIView {
     }
     /// A pinch ended at this font size.
     var onFontSize: ((CGFloat) -> Void)?
+    /// An image pasted without text.
+    var onPasteImage: ((UIImage) -> Void)?
     /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.
     var onSwitchBlock: ((BlockSwitch) -> Void)?
     private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
@@ -595,7 +597,7 @@ final class TerminalUIView: UIView {
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
         case #selector(copy(_:)): mirror?.terminal?.hasSelection ?? false
-        case #selector(paste(_:)): UIPasteboard.general.hasStrings
+        case #selector(paste(_:)): UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages
         default: false
         }
     }

@@ -67,6 +67,19 @@ final class ServerSession {
         _ = try await control.call(.blockRename(BlockRename(block: id, name: name)), returning: EmptyResult.self)
     }
 
+    /// Uploads `file` for paths typed into block `id`; returns the file's path on the server.
+    func upload(
+        _ file: URL, name: String, size: UInt64, for id: BlockID,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> String {
+        let control = try requireControl()
+        let reservation = try await control.call(
+            .blockUpload(BlockUpload(block: id, name: name, size: size)), returning: UploadResult.self
+        )
+        try await Uploader(endpoint: endpoint).upload(file, to: reservation, progress: progress)
+        return reservation.path
+    }
+
     func attach(_ id: BlockID, size: TerminalSize) async throws -> AttachResult {
         let control = try requireControl()
         return try await control.call(.blockAttach(BlockAttach(block: id, size: size)), returning: AttachResult.self)

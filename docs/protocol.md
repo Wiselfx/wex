@@ -28,6 +28,7 @@ snapshot format.
 | `block.create` | `command[]?`, `cwd?`, `env{}?`, `cols`, `rows` | `BlockInfo` |
 | `block.close` | `block` | `{}` |
 | `block.rename` | `block`, `name` (empty: none; control characters removed, 100 max) | `{}` |
+| `block.upload` | `block`, `name`, `size` (exact bytes, 1 GiB max) | `ticket`, `url`, `path` |
 | `block.attach` | `block`, `size?{cols, rows, cell_width_px, cell_height_px}` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
 
 `size` in `block.attach`: the server resizes the block before taking the snapshot, so the
@@ -53,6 +54,15 @@ Carrying data: `block.notification {block, title, body}` (OSC 9, OSC 777; progra
 cleaned), `block.bell {block}` (at most every 500 ms). `seq` increases by one
 per event. Events with `seq` at or below the value returned by `hello` are stale. A client
 that falls too far behind is disconnected; it reconnects and re-lists.
+
+Uploads. `block.upload` reserves a file; `path` is where it will be (absolute, on the
+server). The client sends exactly `size` bytes with `PUT url?ticket=…` within 120 s; the
+ticket works once. 204: the file is at `path`. 400: fewer bytes; 413: more; 403: unknown or
+used ticket. The file is written beside `path` and renamed into place when complete, so
+`path` never names a partial file. Files live in `$XDG_CACHE_HOME/wex/uploads/<id>/` (mode
+0600, folders 0700) and are removed after 7 days. Only the last component of `name` is used.
+The client types the paths (shell-quoted) into the terminal or adds them to its composer
+draft. At most 32 reservations wait at once (`limit_reached`).
 
 Error codes: `bad_request`, `not_found`, `unsupported_revision`, `limit_reached`, `internal`.
 

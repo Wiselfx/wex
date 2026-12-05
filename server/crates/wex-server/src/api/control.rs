@@ -14,7 +14,7 @@ use wex_protocol::{
     API_REVISION, CONTROL_SUBPROTOCOL, DATA_PATH, SNAPSHOT_FORMAT,
     control::{
         AttachResult, BlockListResult, Call, Empty, ErrorCode, HelloResult, Limits, Request,
-        Response, ServerMessage, Software,
+        Response, ServerMessage, Software, UploadResult,
     },
 };
 
@@ -156,6 +156,26 @@ fn handle(
                 h.send(BlockCmd::Rename(name));
                 Response::ok(id, &Empty {})
             }
+            Err(e) => host_error(id, e),
+        },
+        Call::BlockUpload(r) => match app.host.get(r.block) {
+            Ok(_) => match app.uploads.reserve(&r.name, r.size) {
+                Ok((ticket, path)) => Response::ok(
+                    id,
+                    &UploadResult {
+                        ticket,
+                        url: crate::UPLOAD_PATH.into(),
+                        path: path.to_string_lossy().into_owned(),
+                    },
+                ),
+                Err(e @ crate::upload::UploadError::TooMany) => {
+                    Response::err(id, ErrorCode::LimitReached, e.to_string())
+                }
+                Err(e @ crate::upload::UploadError::TooLarge) => {
+                    Response::err(id, ErrorCode::BadRequest, e.to_string())
+                }
+                Err(e) => Response::err(id, ErrorCode::Internal, e.to_string()),
+            },
             Err(e) => host_error(id, e),
         },
         Call::BlockAttach(r) => match app.host.get(r.block) {
