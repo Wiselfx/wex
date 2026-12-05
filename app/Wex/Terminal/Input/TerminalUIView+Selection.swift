@@ -4,7 +4,7 @@ import UIKit
 /// Touch selection: long-press selects a word, dragging on extends it, and the edit menu
 /// offers Copy and Paste (⌘C and ⌘V on a hardware keyboard reach the same actions). The
 /// selection lives in the mirrored terminal, which keeps it on its text as output scrolls.
-extension TerminalUIView: UIEditMenuInteractionDelegate {
+extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
     @objc func selectText(_ gesture: UILongPressGestureRecognizer) {
         guard let terminal = mirror?.terminal else { return }
         let cell = cell(at: gesture.location(in: self))
