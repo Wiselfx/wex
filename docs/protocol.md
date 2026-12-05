@@ -1,7 +1,7 @@
 # Wire protocol (revision 1)
 
-Two WebSocket channels. Constants live in `wex-protocol` (Rust) and `WexProtocol` (Swift);
-`protocol/fixtures/` holds golden examples of every message, checked by both test suites.
+Two WebSocket channels. Constants: `wex-protocol` (Rust), `WexProtocol` (Swift). Golden
+examples of every message: `protocol/fixtures/`, checked by both test suites.
 
 ## Control: `GET /api/control`, subprotocol `wex.control.v1`
 
@@ -17,8 +17,8 @@ JSON text messages.
 {"seq": 18, "event": "block.exited", "data": {"block": "block:0193…", "exit_code": 0}}
 ```
 
-The first request must be `hello`. The server rejects clients whose `api_revision` is newer
-than its own, or that can't decode its snapshot format.
+The first request is `hello`. Rejected: `api_revision` newer than the server's; no common
+snapshot format.
 
 | Method | Params | Result |
 |---|---|---|
@@ -29,16 +29,16 @@ than its own, or that can't decode its snapshot format.
 | `block.close` | `block` | `{}` |
 | `block.attach` | `block`, `size?{cols, rows, cell_width_px, cell_height_px}` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
 
-Always send `size` with `block.attach` when the client knows it. The server resizes the
-block first, so the snapshot is taken at the client's width. libghostty can't apply history
-pages to a terminal whose width changed after the snapshot's `READY` point. If the width
-changes while history is still streaming (a rotation, another client), the client keeps the
-live screen, ignores the rest of that snapshot and sends `Resync`.
+`size` in `block.attach`: the server resizes the block before taking the snapshot, so the
+snapshot has the client's width. libghostty cannot apply history pages to a terminal whose
+width changed after `READY`. A width change while history streams (rotation, another client):
+the client keeps the live screen, discards the rest of that snapshot and sends `Resync`.
+Clients that know their size send it.
 
 Events are notify-then-fetch: `block.created`, `block.updated` (title, directory or size;
 fetch with `block.get`), `block.exited {exit_code}`, `block.closed`. `seq` increases by one
-per event. Ignore events with `seq` at or below the one `hello` returned. A client that falls
-too far behind is disconnected; it reconnects and re-lists.
+per event. Events with `seq` at or below the value returned by `hello` are stale. A client
+that falls too far behind is disconnected; it reconnects and re-lists.
 
 Error codes: `bad_request`, `not_found`, `unsupported_revision`, `limit_reached`, `internal`.
 
@@ -62,8 +62,8 @@ One socket per attached block. Binary frames `[u8 kind][payload]`, little-endian
 
 **Offsets.** A block's output offset counts PTY bytes since it started. After a snapshot at
 offset *N*, every `Output` and `Size` frame carries the offset it applies at, starting at *N*
-with no gaps. On a gap, send `Resync`.
+with no gaps. On a gap the client sends `Resync`.
 
 **Snapshots** are libghostty-vt snapshots, format version 1. The format is versioned
-separately from the library and is not ABI-stable, so the app and server embed the same
-Ghostty commit (`ghostty.pin`).
+separately from the library and is not ABI-stable; app and server embed the same Ghostty
+commit (`ghostty.pin`).

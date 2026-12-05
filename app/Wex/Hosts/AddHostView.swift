@@ -8,7 +8,8 @@ struct AddHostView: View {
 
     private var url: URL? {
         let trimmed = address.trimmingCharacters(in: .whitespaces)
-        let withScheme = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        // `wex-server --tailnet` serves plain HTTP; WireGuard encrypts the tailnet path.
+        let withScheme = trimmed.contains("://") ? trimmed : "http://\(trimmed)"
         guard let url = URL(string: withScheme), url.host() != nil,
               ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
         return url
@@ -18,14 +19,14 @@ struct AddHostView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Address", text: $address, prompt: Text("box.tail1234.ts.net"))
+                    TextField("Address", text: $address, prompt: Text("wex.tail1234.ts.net"))
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("Name", text: $name, prompt: Text(url?.host() ?? "My server"))
+                    TextField("Name", text: $name, prompt: Text(url?.host() ?? "Name"))
                 } footer: {
-                    Text("Reach your server over your tailnet with `tailscale serve`. Never expose it with Funnel.")
+                    Text("Tailnet name of a wex-server started with `--tailnet NAME`. Scheme and port optional; default http, port 80.")
                 }
             }
             .navigationTitle("Add Server")

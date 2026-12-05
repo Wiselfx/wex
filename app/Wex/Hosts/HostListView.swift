@@ -24,7 +24,7 @@ struct HostListView: View {
                     ContentUnavailableView {
                         Label("No Servers", systemImage: "server.rack")
                     } description: {
-                        Text("Add the address of a Wex server, such as the one `tailscale serve` shows.")
+                        Text("No wex-server addresses stored.")
                     } actions: {
                         Button("Add Server") { isAdding = true }
                     }

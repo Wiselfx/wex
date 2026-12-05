@@ -7,6 +7,8 @@ pub mod block;
 pub mod config;
 pub mod events;
 pub mod host;
+#[cfg(feature = "tailnet")]
+pub mod tailnet;
 pub mod tickets;
 
 use std::sync::Arc;

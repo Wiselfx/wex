@@ -25,5 +25,7 @@ Measured on an aarch64 Linux container (10 cores, 3 GB RAM), release builds unle
 | Slow client | dropped back to a fresh snapshot once, then byte-identical |
 | Release binary | 6.3 MiB; 26 MiB RSS idle |
 
-The Rust end-to-end test checks its condition at most every 50 ms, so the ~40 ms it prints
-for a keystroke round trip measures that interval, not the server. Use the Swift figure.
+The Rust end-to-end test polls at 50 ms intervals; its printed keystroke round trip (~40 ms)
+measures the polling interval, not the server. The Swift figure is authoritative.
+
+Release binary with the embedded Tailscale node: 33 MiB.

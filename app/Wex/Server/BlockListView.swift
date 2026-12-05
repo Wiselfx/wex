@@ -51,7 +51,7 @@ struct BlockListView: View {
             }
             .disabled(!isConnected)
         }
-        .alert("Couldn't Complete That", isPresented: $isShowingError) {
+        .alert("Request Failed", isPresented: $isShowingError) {
         } message: {
             Text(actionError)
         }

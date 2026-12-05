@@ -9,15 +9,35 @@ use wex_server::{App, Config, router};
 
 /// Wex terminal server.
 ///
-/// Listens on localhost and a Unix socket only. To reach it from your phone, put it on your
-/// tailnet with `tailscale serve --bg 7650` (tailnet-only HTTPS). Never expose it with Funnel:
-/// anyone who can reach it can run commands as you.
+/// Serves terminal blocks over HTTP and WebSocket. Local listeners: loopback TCP and a Unix
+/// socket. Remote access: --tailnet only, which joins the tailnet as a separate device and
+/// admits connections from the node owner's login and --tailnet-allow logins. There is no
+/// other authentication. Any client that connects can run commands as this user.
 #[derive(Parser, Debug)]
 #[command(version, about)]
 struct Args {
-    /// Where to listen: `tcp://127.0.0.1:7650` or `unix:///path/to/sock`. Repeatable.
+    /// Local listener: `tcp://127.0.0.1:7650` or `unix:///path/to/sock`. Repeatable.
+    /// Loopback addresses only.
     #[arg(long = "listen")]
     listen: Vec<String>,
+
+    /// Join the tailnet as device HOSTNAME and serve on it. Login: TS_AUTHKEY, or the URL
+    /// printed at startup.
+    #[arg(long, value_name = "HOSTNAME")]
+    tailnet: Option<String>,
+
+    /// Tailnet port.
+    #[arg(long, default_value_t = 80)]
+    tailnet_port: u16,
+
+    /// Tailnet node state directory. Default: $XDG_STATE_HOME/wex/tailnet/HOSTNAME.
+    #[arg(long, value_name = "DIR")]
+    tailnet_dir: Option<PathBuf>,
+
+    /// Tailnet login admitted in addition to the node owner, e.g. `someone@example.com`.
+    /// Repeatable. Required for tagged nodes, which have no owner.
+    #[arg(long, value_name = "LOGIN")]
+    tailnet_allow: Vec<String>,
 
     /// Scrollback budget per block in MiB (uncompressed page size; history is kept compressed).
     #[arg(long, default_value_t = 64)]
@@ -46,10 +66,7 @@ fn parse_listen(s: &str) -> anyhow::Result<Listen> {
                 .parse::<std::net::IpAddr>()
                 .is_ok_and(|ip| ip.is_loopback());
         if !loopback {
-            bail!(
-                "refusing to listen on {addr}: wex-server has no authentication of its own yet; \
-                 listen on loopback and use `tailscale serve` to reach it from your tailnet"
-            );
+            bail!("refusing to listen on {addr}: not loopback; remote access is --tailnet only");
         }
         Ok(Listen::Tcp(addr.to_owned()))
     } else if let Some(path) = s.strip_prefix("unix://") {
@@ -59,12 +76,16 @@ fn parse_listen(s: &str) -> anyhow::Result<Listen> {
     }
 }
 
-fn default_socket() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
+fn state_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    base.join("wex/server.sock")
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join("wex")
+}
+
+fn default_socket() -> PathBuf {
+    state_dir().join("server.sock")
 }
 
 fn main() -> anyhow::Result<()> {
@@ -109,7 +130,7 @@ async fn run() -> anyhow::Result<()> {
     let app = App::new(Config {
         max_blocks: args.max_blocks,
         scrollback_bytes: args.scrollback_mib * 1024 * 1024,
-        default_command: args.command,
+        default_command: args.command.clone(),
         ..Config::default()
     });
     let routes = router(app.clone());
@@ -150,6 +171,10 @@ async fn run() -> anyhow::Result<()> {
         }
     }
 
+    if let Some(hostname) = &args.tailnet {
+        serve_tailnet(&args, hostname, &routes, &mut servers)?;
+    }
+
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let result = tokio::select! {
         _ = tokio::signal::ctrl_c() => Ok(()),
@@ -162,4 +187,37 @@ async fn run() -> anyhow::Result<()> {
         let _ = std::fs::remove_file(path);
     }
     result
+}
+
+#[cfg(feature = "tailnet")]
+fn serve_tailnet(
+    args: &Args,
+    hostname: &str,
+    routes: &axum::Router,
+    servers: &mut tokio::task::JoinSet<std::io::Result<()>>,
+) -> anyhow::Result<()> {
+    let config = wex_server::tailnet::TailnetConfig {
+        hostname: hostname.to_owned(),
+        dir: args
+            .tailnet_dir
+            .clone()
+            .unwrap_or_else(|| state_dir().join("tailnet").join(hostname)),
+        port: args.tailnet_port,
+        allow: args.tailnet_allow.clone(),
+        auth_key: std::env::var("TS_AUTHKEY").ok().filter(|k| !k.is_empty()),
+    };
+    let listener = wex_server::tailnet::start(&config)?;
+    let routes = routes.clone();
+    servers.spawn(async move { axum::serve(listener, routes).await });
+    Ok(())
+}
+
+#[cfg(not(feature = "tailnet"))]
+fn serve_tailnet(
+    _: &Args,
+    _: &str,
+    _: &axum::Router,
+    _: &mut tokio::task::JoinSet<std::io::Result<()>>,
+) -> anyhow::Result<()> {
+    bail!("--tailnet: built without the `tailnet` feature")
 }

@@ -90,7 +90,8 @@ jobs:
           restore-keys: wexkit-server-${{ runner.os }}-
 
       - name: Build wex-server (macOS)
-        run: cargo build --locked -p wex-server --manifest-path server/Cargo.toml
+        # The embedded Tailscale is irrelevant to these tests; skip its Go build.
+        run: cargo build --locked -p wex-server --no-default-features --manifest-path server/Cargo.toml
 
       - name: Test WexKit (macOS, includes the Swift client against the real server)
         run: swift test --package-path app/WexKit

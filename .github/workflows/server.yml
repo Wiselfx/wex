@@ -24,20 +24,26 @@ jobs:
       - name: Install Zig
         run: echo "$(../scripts/install-zig.sh "$RUNNER_TEMP/zig")" >> "$GITHUB_PATH"
 
+      - name: Install Go (builds the embedded Tailscale)
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
           rustc --version
 
-      - name: Cache cargo and the libghostty build
+      - name: Cache cargo, libghostty and libtailscale builds
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             server/target
-          key: server-${{ runner.os }}-${{ hashFiles('server/Cargo.lock', 'ghostty.pin') }}
+          key: server-${{ runner.os }}-${{ hashFiles('server/Cargo.lock', 'ghostty.pin', 'tailscale.pin') }}
           restore-keys: server-${{ runner.os }}-
 
       - name: Format
@@ -48,6 +54,9 @@ jobs:
 
       - name: Test (includes golden-fixture freshness and end-to-end tests)
         run: cargo test --workspace --locked
+
+      - name: Build without the embedded Tailscale
+        run: cargo check -p wex-server --no-default-features --locked
 
       - name: App and server pin the same Ghostty
         run: ../scripts/check-ghostty-pin.sh

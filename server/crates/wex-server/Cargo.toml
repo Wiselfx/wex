@@ -21,6 +21,12 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 wex-protocol = { version = "0.1.0", path = "../wex-protocol" }
 wex-term = { version = "0.1.0", path = "../wex-term" }
+wex-tailnet = { version = "0.1.0", path = "../wex-tailnet", optional = true }
+
+[features]
+default = ["tailnet"]
+# Embedded Tailscale node (--tailnet). Requires Go at build time.
+tailnet = ["dep:wex-tailnet"]
 
 [dev-dependencies]
 futures-util = "0.3.34"
