@@ -1,3 +1,4 @@
+import Foundation
 import WexProtocol
 
 public enum ClientError: Error, Equatable, Sendable {
@@ -8,4 +9,15 @@ public enum ClientError: Error, Equatable, Sendable {
     case disconnected(String)
     /// The server sent something this client can't read.
     case protocolViolation(String)
+}
+
+extension ClientError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .badEndpoint: "Invalid server address."
+        case let .server(error): "Server error \(error.code.rawValue): \(error.message)"
+        case let .disconnected(reason): "Connection failed: \(reason)"
+        case let .protocolViolation(detail): "Protocol error: \(detail)"
+        }
+    }
 }

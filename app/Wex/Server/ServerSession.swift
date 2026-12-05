@@ -36,7 +36,11 @@ final class ServerSession {
             }
             state = .failed(String(localized: "Disconnected"))
         } catch {
-            state = .failed(error.localizedDescription)
+            var message = error.localizedDescription
+            if host.viaTailnet, error is ClientError {
+                message += "\n" + (await probe())
+            }
+            state = .failed(message)
         }
         await control?.close()
         control = nil
@@ -88,6 +92,20 @@ final class ServerSession {
     private func requireControl() throws -> ControlClient {
         guard let control else { throw ClientError.disconnected("not connected") }
         return control
+    }
+
+    /// Plain HTTP through the same session: a status code means the tailnet path works and
+    /// only the WebSocket failed; an error means the path itself fails.
+    private func probe() async -> String {
+        var request = URLRequest(url: endpoint.baseURL.appending(path: "api/control"))
+        request.timeoutInterval = 8
+        do {
+            let (_, response) = try await endpoint.session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            return String(localized: "HTTP probe via tailnet: status \(status)")
+        } catch {
+            return String(localized: "HTTP probe via tailnet: \(String(describing: error))")
+        }
     }
 
     private static var appVersion: String {
