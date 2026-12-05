@@ -1,0 +1,295 @@
+//! Control channel: JSON text messages.
+//!
+//! ```text
+//! client → server  {"id":1,"method":"block.create","params":{"cols":80,"rows":24}}
+//! server → client  {"id":1,"result":{...}}            or {"id":1,"error":{"code":"not_found","message":"..."}}
+//! server → client  {"event":"block.exited","seq":7,"data":{"block":"block:…","exit_code":0}}
+//! ```
+//!
+//! Events are small notifications with a strictly increasing `seq`. They name what changed;
+//! clients fetch details they care about (`block.get`). A client that sees a gap in `seq`
+//! re-lists. `hello` returns the current `seq` so a client can tell what it missed.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::BlockId;
+
+/// A request from the client. `id` is chosen by the client and echoed in the response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub id: u64,
+    #[serde(flatten)]
+    pub call: Call,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "method", content = "params")]
+pub enum Call {
+    #[serde(rename = "hello")]
+    Hello(Hello),
+    #[serde(rename = "block.list")]
+    BlockList,
+    #[serde(rename = "block.get")]
+    BlockGet(BlockRef),
+    #[serde(rename = "block.create")]
+    BlockCreate(BlockCreate),
+    #[serde(rename = "block.close")]
+    BlockClose(BlockRef),
+    /// Returns a one-time ticket for opening the block's data socket.
+    #[serde(rename = "block.attach")]
+    BlockAttach(BlockRef),
+}
+
+impl Call {
+    pub fn method(&self) -> &'static str {
+        match self {
+            Call::Hello(_) => "hello",
+            Call::BlockList => "block.list",
+            Call::BlockGet(_) => "block.get",
+            Call::BlockCreate(_) => "block.create",
+            Call::BlockClose(_) => "block.close",
+            Call::BlockAttach(_) => "block.attach",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub client: Software,
+    pub api_revision: u32,
+    /// Snapshot format versions the client can decode, newest first.
+    pub snapshot_formats: Vec<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Software {
+    pub name: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloResult {
+    pub server: Software,
+    pub api_revision: u32,
+    /// The snapshot format this server will send.
+    pub snapshot_format: u16,
+    pub hostname: String,
+    /// Current event sequence number.
+    pub seq: u64,
+    pub limits: Limits,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limits {
+    pub max_blocks: u32,
+    /// Scrollback budget per block, counted at uncompressed page size.
+    pub scrollback_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockRef {
+    pub block: BlockId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockCreate {
+    /// Program and arguments. Empty means the user's login shell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockInfo {
+    pub id: BlockId,
+    pub command: Vec<String>,
+    pub title: String,
+    pub pwd: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub state: BlockState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// Unix time in milliseconds.
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockState {
+    Running,
+    Exited,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockListResult {
+    pub blocks: Vec<BlockInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachResult {
+    /// One-time, short-lived ticket: open `path?ticket=<ticket>` with the data subprotocol.
+    pub ticket: String,
+    pub path: String,
+}
+
+/// Empty result object, for methods that return nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Empty {}
+
+/// A response to [`Request`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub id: u64,
+    #[serde(flatten)]
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Result(serde_json::Value),
+    Error(ErrorBody),
+}
+
+impl Response {
+    pub fn ok<T: Serialize>(id: u64, result: &T) -> Self {
+        let value = serde_json::to_value(result).unwrap_or(serde_json::Value::Null);
+        Self {
+            id,
+            outcome: Outcome::Result(value),
+        }
+    }
+
+    pub fn err(id: u64, code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            id,
+            outcome: Outcome::Error(ErrorBody {
+                code,
+                message: message.into(),
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorBody {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    BadRequest,
+    NotFound,
+    UnsupportedRevision,
+    LimitReached,
+    Internal,
+}
+
+/// A server-initiated notification.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    pub seq: u64,
+    #[serde(flatten)]
+    pub kind: EventKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", content = "data")]
+pub enum EventKind {
+    #[serde(rename = "block.created")]
+    BlockCreated { block: BlockId },
+    /// Title, working directory or size changed; fetch with `block.get`.
+    #[serde(rename = "block.updated")]
+    BlockUpdated { block: BlockId },
+    #[serde(rename = "block.exited")]
+    BlockExited { block: BlockId, exit_code: i32 },
+    #[serde(rename = "block.closed")]
+    BlockClosed { block: BlockId },
+}
+
+/// Anything the server sends on the control socket.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ServerMessage {
+    Response(Response),
+    Event(Event),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn request_wire_shape() {
+        let req = Request {
+            id: 3,
+            call: Call::BlockCreate(BlockCreate {
+                cols: 80,
+                rows: 24,
+                ..Default::default()
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&req).unwrap(),
+            json!({"id":3,"method":"block.create","params":{"cols":80,"rows":24}})
+        );
+        let back: Request = serde_json::from_value(serde_json::to_value(&req).unwrap()).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn method_without_params() {
+        let req: Request = serde_json::from_str(r#"{"id":1,"method":"block.list"}"#).unwrap();
+        assert_eq!(req.call, Call::BlockList);
+        assert_eq!(
+            serde_json::to_value(&req).unwrap(),
+            json!({"id":1,"method":"block.list"})
+        );
+    }
+
+    #[test]
+    fn unknown_method_is_an_error() {
+        assert!(serde_json::from_str::<Request>(r#"{"id":1,"method":"nope"}"#).is_err());
+    }
+
+    #[test]
+    fn responses_and_events_are_distinguishable() {
+        let ok = ServerMessage::Response(Response::ok(1, &Empty {}));
+        let err = ServerMessage::Response(Response::err(2, ErrorCode::NotFound, "no such block"));
+        let id = BlockId::new();
+        let ev = ServerMessage::Event(Event {
+            seq: 9,
+            kind: EventKind::BlockExited {
+                block: id,
+                exit_code: 1,
+            },
+        });
+        assert_eq!(
+            serde_json::to_value(&ok).unwrap(),
+            json!({"id":1,"result":{}})
+        );
+        assert_eq!(
+            serde_json::to_value(&err).unwrap(),
+            json!({"id":2,"error":{"code":"not_found","message":"no such block"}})
+        );
+        assert_eq!(
+            serde_json::to_value(&ev).unwrap(),
+            json!({"seq":9,"event":"block.exited","data":{"block":id.to_string(),"exit_code":1}})
+        );
+        for m in [ok, err, ev] {
+            let s = serde_json::to_string(&m).unwrap();
+            assert_eq!(serde_json::from_str::<ServerMessage>(&s).unwrap(), m);
+        }
+    }
+}

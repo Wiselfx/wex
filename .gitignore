@@ -1,0 +1,15 @@
+# Rust
+/server/target/
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+xcuserdata/
+*.xcuserstate
+/app/Vendor/GhosttyVT.xcframework/
+/app/Vendor/build/
+
+# OS
+.DS_Store

@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# libghostty-rs pinned by commit; it pins Ghostty vt-1.0.2 (573c4a21). Bump together with the app (D8).
+libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "89a9fb1ff115" }
+
+# Build libghostty optimized even in dev/test builds (its build script maps `debug` to Zig's
+# Debug mode, which makes tests that feed big histories very slow).
+[profile.dev.package.libghostty-vt-sys]
+debug = false
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

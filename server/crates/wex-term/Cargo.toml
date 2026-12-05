@@ -1,0 +1,11 @@
+[package]
+name = "wex-term"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flate2 = "1.1.11"
+libghostty-vt.workspace = true
+thiserror = "2.0.21"
+wex-protocol = { version = "0.1.0", path = "../wex-protocol" }
