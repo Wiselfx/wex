@@ -33,6 +33,9 @@ Phases. ✅ done, ⏳ open.
   Backspace), Keep Keyboard Open, hardware key repeat, key bar layout, characters and
   symbols, joystick timing. ✅ Undoable close (`block.undo_close`, Undo banner, ⌘⇧T).
   ✅ Appearance: color scheme, tint with theme, cursor blink speed, improved text contrast.
+  ✅ Resize hold: after a full-screen program's resize the last frame stays until its redraw
+  (150 ms at most); the old grid stays drawn, cursor line anchored, until the server's size
+  arrives.
   ✅ Touch mouse: a tap clicks and a two-finger tap right-clicks in programs that track the mouse.
   ✅ Repeat Held Letters: hardware text keys repeat instead of opening the accent menu.
   ✅ Cursor animation: glide between cells, optional trail; off with Reduce Motion.

@@ -96,6 +96,8 @@ final class TerminalUIView: UIView {
     /// terminal does not keep the display link running.
     private var blinkTimer: Timer?
     private var cursorBlinkOn = true
+    /// The last frame stays up after a full-screen program's resize until it redraws.
+    private var resizeHold = ResizeHold()
     /// The drawn cursor's glide between cells.
     private var cursorMotion = CursorMotion()
     /// History position when the cursor was last placed; scrolling snaps instead of gliding.
@@ -252,10 +254,14 @@ final class TerminalUIView: UIView {
         if terminal !== boundTerminal { bind(terminal) }
         let moved = followScroll(terminal)
         var drew = false
-        if holdPolicy.shouldUpdate(at: .now) {
+        let resized = resizeHold.shouldUpdate(
+            cols: terminal.cols, rows: terminal.rows, alternateScreen: terminal.isAlternateScreen,
+            offset: mirror.offset, at: .now
+        )
+        if resized, holdPolicy.shouldUpdate(at: .now) {
             drew = capture(from: terminal)
         }
-        if moved, !drew, !holdPolicy.isHolding {
+        if moved, !drew, !holdPolicy.isHolding, !resizeHold.isHolding {
             render()
             drew = true
         }
@@ -264,7 +270,7 @@ final class TerminalUIView: UIView {
             drew = true
         }
         // Sleep when idle so a quiet terminal costs no battery; output and scrolling wake it.
-        if drew || restoring || holdPolicy.isHolding || scrollSurface.isMoving {
+        if drew || restoring || holdPolicy.isHolding || resizeHold.isHolding || scrollSurface.isMoving {
             idleTicks = 0
         } else {
             idleTicks += 1
@@ -278,6 +284,7 @@ final class TerminalUIView: UIView {
         renderState = try? RenderState()
         rows = []
         holdPolicy = RenderHoldPolicy()
+        resizeHold.reset()
         smoothScroll.forget()
         requestedTop = nil
         terminal.onBell = { [weak self] in
