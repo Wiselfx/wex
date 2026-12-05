@@ -38,6 +38,71 @@ final class TerminalSettings {
         didSet { defaults.set(keyBarHaptics, forKey: Key.keyBarHaptics) }
     }
 
+    /// The software keyboard corrects and predicts words.
+    var autocorrects: Bool {
+        didSet { defaults.set(autocorrects, forKey: Key.autocorrects) }
+    }
+
+    /// Returning to a terminal whose keyboard was up brings it back.
+    var keepsKeyboardOpen: Bool {
+        didSet { defaults.set(keepsKeyboardOpen, forKey: Key.keepsKeyboardOpen) }
+    }
+
+    /// Hardware keyboards: held special keys and shortcuts repeat.
+    var hardwareKeyRepeats: Bool {
+        didSet { defaults.set(hardwareKeyRepeats, forKey: Key.hardwareKeyRepeats) }
+    }
+
+    /// Seconds.
+    var hardwareRepeatDelay: Double {
+        didSet { defaults.set(hardwareRepeatDelay, forKey: Key.hardwareRepeatDelay) }
+    }
+
+    /// Seconds.
+    var hardwareRepeatInterval: Double {
+        didSet { defaults.set(hardwareRepeatInterval, forKey: Key.hardwareRepeatInterval) }
+    }
+
+    /// Seconds.
+    var joystickDelay: Double {
+        didSet { defaults.set(joystickDelay, forKey: Key.joystickDelay) }
+    }
+
+    /// Seconds.
+    var joystickVerticalInterval: Double {
+        didSet { defaults.set(joystickVerticalInterval, forKey: Key.joystickVerticalInterval) }
+    }
+
+    /// Seconds.
+    var joystickHorizontalInterval: Double {
+        didSet { defaults.set(joystickHorizontalInterval, forKey: Key.joystickHorizontalInterval) }
+    }
+
+    /// Key caps show symbols (⌃ ⌥ ⇧) instead of abbreviated names.
+    var keyBarSymbols: Bool {
+        didSet { defaults.set(keyBarSymbols, forKey: Key.keyBarSymbols) }
+    }
+
+    var keyBarLayout: KeyBarLayout {
+        didSet { defaults.set(try? JSONEncoder().encode(keyBarLayout), forKey: Key.keyBarLayout) }
+    }
+
+    var keyRepeat: KeyRepeat {
+        KeyRepeat(
+            isOn: hardwareKeyRepeats,
+            delay: .milliseconds(Int(hardwareRepeatDelay * 1000)),
+            interval: .milliseconds(Int(hardwareRepeatInterval * 1000))
+        )
+    }
+
+    var joystick: JoystickTiming {
+        JoystickTiming(
+            delay: .milliseconds(Int(joystickDelay * 1000)),
+            vertical: .milliseconds(Int(joystickVerticalInterval * 1000)),
+            horizontal: .milliseconds(Int(joystickHorizontalInterval * 1000))
+        )
+    }
+
     /// Theme names for each system appearance.
     var darkTheme: String {
         didSet { defaults.set(darkTheme, forKey: Key.darkTheme) }
@@ -84,7 +149,8 @@ final class TerminalSettings {
     var preferences: TerminalPreferences {
         TerminalPreferences(
             cursorStyle: cursorStyle, cursorBlink: cursorBlink, smoothScrolling: smoothScrolling,
-            opensKeyboardOnTap: opensKeyboardOnTap, copiesOnSelect: copiesOnSelect
+            opensKeyboardOnTap: opensKeyboardOnTap, copiesOnSelect: copiesOnSelect,
+            autocorrects: autocorrects, keyRepeat: keyRepeat
         )
     }
 
@@ -99,6 +165,16 @@ final class TerminalSettings {
         static let opensKeyboardOnTap = "keyboard.opensOnTap"
         static let copiesOnSelect = "selection.copiesOnSelect"
         static let keyBarHaptics = "keyboard.keyBarHaptics"
+        static let autocorrects = "keyboard.autocorrects"
+        static let keepsKeyboardOpen = "keyboard.keepsOpen"
+        static let hardwareKeyRepeats = "keyboard.hardwareRepeat"
+        static let hardwareRepeatDelay = "keyboard.hardwareRepeatDelay"
+        static let hardwareRepeatInterval = "keyboard.hardwareRepeatInterval"
+        static let joystickDelay = "keyboard.joystickDelay"
+        static let joystickVerticalInterval = "keyboard.joystickVerticalInterval"
+        static let joystickHorizontalInterval = "keyboard.joystickHorizontalInterval"
+        static let keyBarSymbols = "keyboard.keyBarSymbols"
+        static let keyBarLayout = "keyboard.keyBarLayout"
         static let darkTheme = "theme.dark"
         static let lightTheme = "theme.light"
         static let importedThemes = "theme.imported"
@@ -111,6 +187,13 @@ final class TerminalSettings {
             Key.smoothScrolling: true,
             Key.opensKeyboardOnTap: true,
             Key.keyBarHaptics: true,
+            Key.keepsKeyboardOpen: true,
+            Key.hardwareKeyRepeats: true,
+            Key.hardwareRepeatDelay: 0.4,
+            Key.hardwareRepeatInterval: 0.04,
+            Key.joystickDelay: 0.32,
+            Key.joystickVerticalInterval: 0.09,
+            Key.joystickHorizontalInterval: 0.055,
         ])
         fontFamily = defaults.string(forKey: Key.fontFamily).flatMap(TerminalFontFamily.init) ?? .jetBrainsMono
         fontSize = defaults.double(forKey: Key.fontSize)
@@ -120,6 +203,17 @@ final class TerminalSettings {
         opensKeyboardOnTap = defaults.bool(forKey: Key.opensKeyboardOnTap)
         copiesOnSelect = defaults.bool(forKey: Key.copiesOnSelect)
         keyBarHaptics = defaults.bool(forKey: Key.keyBarHaptics)
+        autocorrects = defaults.bool(forKey: Key.autocorrects)
+        keepsKeyboardOpen = defaults.bool(forKey: Key.keepsKeyboardOpen)
+        hardwareKeyRepeats = defaults.bool(forKey: Key.hardwareKeyRepeats)
+        hardwareRepeatDelay = defaults.double(forKey: Key.hardwareRepeatDelay)
+        hardwareRepeatInterval = defaults.double(forKey: Key.hardwareRepeatInterval)
+        joystickDelay = defaults.double(forKey: Key.joystickDelay)
+        joystickVerticalInterval = defaults.double(forKey: Key.joystickVerticalInterval)
+        joystickHorizontalInterval = defaults.double(forKey: Key.joystickHorizontalInterval)
+        keyBarSymbols = defaults.bool(forKey: Key.keyBarSymbols)
+        keyBarLayout = (defaults.data(forKey: Key.keyBarLayout)
+            .flatMap { try? JSONDecoder().decode(KeyBarLayout.self, from: $0) } ?? .standard).normalized()
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name
         lightTheme = defaults.string(forKey: Key.lightTheme) ?? TerminalTheme.wexLight.name
         importedThemes = defaults.dictionary(forKey: Key.importedThemes) as? [String: String] ?? [:]

@@ -67,12 +67,11 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Open Keyboard on Tap", isOn: $settings.opensKeyboardOnTap)
-                    Toggle("Key Bar Haptics", isOn: $settings.keyBarHaptics)
-                } header: {
-                    Text("Keyboard")
-                } footer: {
-                    Text("With Open Keyboard on Tap off, the keyboard button in the toolbar opens the keyboard.")
+                    NavigationLink {
+                        KeyboardSettingsView()
+                    } label: {
+                        Label("Keyboard", systemImage: "keyboard")
+                    }
                 }
 
                 Section {

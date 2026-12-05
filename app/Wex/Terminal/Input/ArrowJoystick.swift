@@ -5,6 +5,7 @@ import SwiftUI
 /// holding to repeat. Changing direction mid-drag switches arrows without lifting.
 struct ArrowJoystick: View {
     var haptics = true
+    var timing = JoystickTiming()
     let send: (KeyCode) -> Void
     @State private var direction: Direction?
     @State private var repeating: Task<Void, Never>?
@@ -12,9 +13,6 @@ struct ArrowJoystick: View {
 
     /// Points of travel before a direction is chosen.
     static let threshold: CGFloat = 12
-    static let repeatDelay: Duration = .milliseconds(320)
-    static let verticalInterval: Duration = .milliseconds(90)
-    static let horizontalInterval: Duration = .milliseconds(55)
 
     enum Direction {
         case up, down, left, right
@@ -47,10 +45,10 @@ struct ArrowJoystick: View {
             }
         }
 
-        var interval: Duration {
+        func interval(_ timing: JoystickTiming) -> Duration {
             switch self {
-            case .up, .down: ArrowJoystick.verticalInterval
-            case .left, .right: ArrowJoystick.horizontalInterval
+            case .up, .down: timing.vertical
+            case .left, .right: timing.horizontal
             }
         }
     }
@@ -84,11 +82,12 @@ struct ArrowJoystick: View {
         repeating = nil
         guard let new else { return }
         step(new)
+        let timing = timing
         repeating = Task {
-            try? await Task.sleep(for: Self.repeatDelay)
+            try? await Task.sleep(for: timing.delay)
             while !Task.isCancelled {
                 step(new)
-                try? await Task.sleep(for: new.interval)
+                try? await Task.sleep(for: new.interval(timing))
             }
         }
     }

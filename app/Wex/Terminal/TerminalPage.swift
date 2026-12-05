@@ -103,15 +103,28 @@ struct TerminalPage: View {
             onShown(session)
         }
         .task {
-            // Keeps the keyboard up across a block switch.
-            if opensKeyboard { session.showKeyboard?() }
+            // Keeps the keyboard up across a block switch, and on return to a terminal left
+            // with it up.
+            if opensKeyboard || settings.keepsKeyboardOpen && server.keyboardBlocks.contains(block.id) {
+                session.showKeyboard?()
+            }
         }
         .onDisappear {
             if server.shownBlock == block.id { server.shownBlock = nil }
+            if session.wantsKeyboard {
+                server.keyboardBlocks.insert(block.id)
+            } else {
+                server.keyboardBlocks.remove(block.id)
+            }
             session.stop()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { session.resume() }
+            if phase == .active {
+                session.resume()
+                if settings.keepsKeyboardOpen, session.wantsKeyboard, session.hasKeyboard?() == false {
+                    session.showKeyboard?()
+                }
+            }
         }
     }
 

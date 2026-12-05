@@ -12,8 +12,10 @@ final class TerminalSession {
     private(set) var state: BlockLinkState = .connecting
     /// The key bar's modifier keys.
     var modifiers = StickyModifiers()
-    /// The composer is open.
-    var isComposing = false
+    /// The composer is open. Its text field takes the keyboard on purpose.
+    var isComposing = false {
+        didSet { if isComposing { wantsKeyboard = false } }
+    }
     /// The composer's text, kept while it is closed.
     var draft = ""
     /// Drafts sent so far (drives feedback).
@@ -41,6 +43,11 @@ final class TerminalSession {
     @ObservationIgnored var hasKeyboard: (() -> Bool)?
     /// Runs an action on the terminal view (set by the view).
     @ObservationIgnored var perform: ((TerminalAction) -> Void)?
+    /// Input reached the terminal from outside the keyboard (key bar, composer, paste of
+    /// uploaded paths): autocorrect's typed words are stale (set by the view).
+    @ObservationIgnored var forgetTyped: (() -> Void)?
+    /// The keyboard was shown and not hidden on purpose since; Keep Keyboard Open restores it.
+    var wantsKeyboard = false
     /// The command palette was asked for (set by the screen).
     @ObservationIgnored var onShowPalette: (() -> Void)?
     /// Another block was asked for (set by the screen).
@@ -147,6 +154,7 @@ final class TerminalSession {
     /// defused so a paste can't run commands by itself.
     func paste(_ text: String) {
         guard let terminal = mirror.terminal else { return }
+        forgetTyped?()
         send(terminal.encodePaste(text))
     }
 

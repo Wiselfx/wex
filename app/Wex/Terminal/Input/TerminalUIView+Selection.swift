@@ -72,6 +72,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
 
     /// A tap clears a selection, offers a link, or brings up the keyboard.
     @objc func tapped(_ gesture: UITapGestureRecognizer) {
+        forgetTyped()
         if let terminal = mirror?.terminal, terminal.hasSelection {
             terminal.clearSelection()
             editMenu.dismissMenu()
@@ -173,6 +174,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
 
     /// Text is pasted; an image without text is uploaded and its path typed.
     func pasteClipboard() {
+        forgetTyped()
         let pasteboard = UIPasteboard.general
         if let text = pasteboard.string, !text.isEmpty {
             mirror?.terminal?.clearSelection()

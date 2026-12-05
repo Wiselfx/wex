@@ -35,6 +35,9 @@ struct TerminalPreferences: Equatable {
     var smoothScrolling = true
     var opensKeyboardOnTap = true
     var copiesOnSelect = false
+    var autocorrects = false
+    /// Hardware keyboards.
+    var keyRepeat = KeyRepeat()
 
     /// `cursor` as these preferences show it. `focused`: the terminal has keyboard focus;
     /// without it a block cursor is drawn hollow.

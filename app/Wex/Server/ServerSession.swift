@@ -14,6 +14,8 @@ final class ServerSession {
     private(set) var blocks: [BlockInfo] = []
     /// The block whose terminal is on screen; it gets no notifications.
     var shownBlock: BlockID?
+    /// Blocks left with the keyboard up, for Keep Keyboard Open.
+    var keyboardBlocks: Set<BlockID> = []
     private var control: ControlClient?
     private let host: SavedHost
     /// Files opened from terminals, in Caches (the system may clear it).

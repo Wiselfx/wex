@@ -4,8 +4,10 @@ import UIKit
 /// Keyboard input.
 ///
 /// The software keyboard talks UITextInput so input methods (Japanese, Chinese, Korean...)
-/// and dictation work. Its document is only the text being composed, shown at the cursor;
-/// committed text goes straight to the terminal, which owns everything else on screen.
+/// and dictation work. Its document is the text being composed, shown at the cursor, after
+/// ``typed`` (with autocorrect on: the words just typed, so the keyboard can correct them).
+/// Committed text goes straight to the terminal, which owns everything else on screen; a
+/// correction erases with Backspace and types the replacement.
 extension TerminalUIView: UITextInput {
     // MARK: Typing
 
@@ -15,6 +17,7 @@ extension TerminalUIView: UITextInput {
     func insertText(_ text: String) {
         // Committed text replaces any composition.
         if !composition.isEmpty { setComposition(Composition()) }
+        remember(text)
         onText?(text)
     }
 
@@ -25,21 +28,63 @@ extension TerminalUIView: UITextInput {
             setComposition(shorter)
             return
         }
+        if !typed.isEmpty { typed.removeLast() }
         onKey?(KeyPress(key: .backspace))
     }
 
     func replace(_ range: UITextRange, withText text: String) {
         guard let range = range as? TextOffsetRange else { return }
-        var result = composition
-        result.replace(range.lower.value..<range.upper.value, with: text)
+        let base = typed.utf16.count
+        guard range.lower.value < base else {
+            var result = composition
+            result.replace(range.lower.value - base..<range.upper.value - base, with: text)
+            setComposition(Composition())
+            remember(result.text)
+            if !result.text.isEmpty { onText?(result.text) }
+            return
+        }
+        // A correction of typed text: erase back to its start, then type the new end of
+        // the document.
+        let document = (typed + composition.text) as NSString
+        let lower = max(0, range.lower.value)
+        let upper = min(max(range.upper.value, lower), document.length)
+        let erased = (typed as NSString).substring(from: lower)
+        let retyped = text + document.substring(from: upper)
+        let kept = document.substring(to: lower)
         setComposition(Composition())
-        if !result.text.isEmpty { onText?(result.text) }
+        for _ in 0..<erased.count { onKey?(KeyPress(key: .backspace)) }
+        typed = kept
+        remember(retyped)
+        if !retyped.isEmpty { onText?(retyped) }
+    }
+
+    /// Adds committed text to ``typed`` while autocorrect is on: only what follows the last
+    /// line break, at most 256 characters.
+    private func remember(_ text: String) {
+        guard preferences.autocorrects, !text.isEmpty else { return }
+        typed += text
+        if let newline = typed.lastIndex(where: { $0 == "\n" || $0 == "\r" }) {
+            typed = String(typed[typed.index(after: newline)...])
+        }
+        if typed.count > 256 { typed = String(typed.suffix(256)) }
+    }
+
+    /// The terminal moved on from what was typed (a special key, a tap, a paste): the
+    /// keyboard has nothing left to correct.
+    func forgetTyped() {
+        guard !typed.isEmpty else { return }
+        inputDelegate?.textWillChange(self)
+        typed = ""
+        inputDelegate?.textDidChange(self)
     }
 
     // MARK: Composition
 
+    /// Where the composition starts in the document: after ``typed``.
+    private var compositionStart: Int { typed.utf16.count }
+
     var markedTextRange: UITextRange? {
-        composition.isEmpty ? nil : TextOffsetRange(0, composition.length)
+        composition.isEmpty ? nil : TextOffsetRange(compositionStart, compositionStart + composition.length)
     }
 
     func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
@@ -49,23 +94,30 @@ extension TerminalUIView: UITextInput {
     func unmarkText() {
         let committed = composition.text
         setComposition(Composition())
+        remember(committed)
         if !committed.isEmpty { onText?(committed) }
     }
 
     var selectedTextRange: UITextRange? {
         get {
             let selection = composition.selection
-            return TextOffsetRange(selection.location, selection.location + selection.length)
+            let start = compositionStart + selection.location
+            return TextOffsetRange(start, start + selection.length)
         }
         set {
             guard let range = newValue as? TextOffsetRange else { return }
-            composition.selection = NSRange(location: range.lower.value, length: range.upper.value - range.lower.value)
+            let lower = max(0, range.lower.value - compositionStart)
+            let upper = max(lower, range.upper.value - compositionStart)
+            composition.selection = NSRange(location: lower, length: upper - lower)
         }
     }
 
     func text(in range: UITextRange) -> String? {
         guard let range = range as? TextOffsetRange else { return nil }
-        return composition.text(in: range.lower.value..<range.upper.value)
+        let document = (typed + composition.text) as NSString
+        let lower = max(0, min(range.lower.value, document.length))
+        let upper = max(lower, min(range.upper.value, document.length))
+        return document.substring(with: NSRange(location: lower, length: upper - lower))
     }
 
     private func setComposition(_ new: Composition) {
@@ -86,8 +138,10 @@ extension TerminalUIView: UITextInput {
 
     // MARK: Positions
 
+    private var documentLength: Int { compositionStart + composition.length }
+
     var beginningOfDocument: UITextPosition { TextOffset(0) }
-    var endOfDocument: UITextPosition { TextOffset(composition.length) }
+    var endOfDocument: UITextPosition { TextOffset(documentLength) }
 
     func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
         guard let from = fromPosition as? TextOffset, let to = toPosition as? TextOffset else { return nil }
@@ -97,7 +151,7 @@ extension TerminalUIView: UITextInput {
     func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
         guard let position = position as? TextOffset else { return nil }
         let moved = position.value + offset
-        return (0...composition.length).contains(moved) ? TextOffset(moved) : nil
+        return (0...documentLength).contains(moved) ? TextOffset(moved) : nil
     }
 
     func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {

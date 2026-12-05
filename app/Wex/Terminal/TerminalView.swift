@@ -27,11 +27,14 @@ struct TerminalView: UIViewRepresentable {
         session.showKeyboard = { [weak view] in _ = view?.becomeFirstResponder() }
         session.hasKeyboard = { [weak view] in view?.isFirstResponder ?? false }
         session.perform = { [weak view] in view?.perform($0) }
+        session.forgetTyped = { [weak view] in view?.forgetTyped() }
+        view.onKeyboardShown = { [session] in session.wantsKeyboard = true }
         view.onSwitchBlock = { [session] in session.onSwitchBlock?($0) }
         view.onShowPalette = { [session] in session.onShowPalette?() }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
         session.onActivity = { [weak view] in view?.contentChanged() }
-        container.installKeyBar(KeyBar(session: session, settings: settings) { [weak view] in
+        container.installKeyBar(KeyBar(session: session, settings: settings) { [weak view, session] in
+            session.wantsKeyboard = false
             _ = view?.resignFirstResponder()
         })
         return container

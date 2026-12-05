@@ -37,6 +37,10 @@ final class TerminalUIView: UIView {
         didSet {
             guard preferences != oldValue else { return }
             cursorAppearanceChanged()
+            if preferences.autocorrects != oldValue.autocorrects {
+                forgetTyped()
+                if isFirstResponder { reloadInputViews() }
+            }
         }
     }
     /// Default colors, applied to the mirrored terminal.
@@ -53,6 +57,8 @@ final class TerminalUIView: UIView {
     var onPasteImage: ((UIImage) -> Void)?
     /// Quick Look on a file link: the path or `file://` URL as written.
     var onOpenFile: ((String) -> Void)?
+    /// The view became first responder.
+    var onKeyboardShown: (() -> Void)?
     /// ⌘⇧P, ⌘K.
     var onShowPalette: (() -> Void)?
     /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.
@@ -99,6 +105,12 @@ final class TerminalUIView: UIView {
 
     // Keyboard state (see TerminalUIView+Keyboard.swift).
     var composition = Composition()
+    /// With autocorrect: text typed on the software keyboard since the last newline, special
+    /// key, tap or paste. It precedes the composition in the text input document, so the
+    /// keyboard can correct the words in it.
+    var typed = ""
+    /// A held hardware key repeating.
+    var keyRepeat: (code: UIKeyboardHIDUsage, task: Task<Void, Never>)?
     let compositionLabel = UILabel()
     weak var inputDelegate: (any UITextInputDelegate)?
     var markedTextStyle: [NSAttributedString.Key: Any]?
@@ -591,14 +603,20 @@ final class TerminalUIView: UIView {
     @discardableResult
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
-        if became { cursorAppearanceChanged() }
+        if became {
+            cursorAppearanceChanged()
+            onKeyboardShown?()
+        }
         return became
     }
 
     @discardableResult
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { cursorAppearanceChanged() }
+        if resigned {
+            cursorAppearanceChanged()
+            stopKeyRepeat()
+        }
         return resigned
     }
 
@@ -632,16 +650,26 @@ final class TerminalUIView: UIView {
         )
     }
 
-    var autocorrectionType: UITextAutocorrectionType = .no
+    var autocorrectionType: UITextAutocorrectionType {
+        get { preferences.autocorrects ? .yes : .no }
+        set {}
+    }
     var autocapitalizationType: UITextAutocapitalizationType = .none
-    var spellCheckingType: UITextSpellCheckingType = .no
+    var spellCheckingType: UITextSpellCheckingType {
+        get { preferences.autocorrects ? .yes : .no }
+        set {}
+    }
     var smartQuotesType: UITextSmartQuotesType = .no
     var smartDashesType: UITextSmartDashesType = .no
     var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
     var keyboardAppearance: UIKeyboardAppearance = .dark
-    var inlinePredictionType: UITextInlinePredictionType = .no
+    var inlinePredictionType: UITextInlinePredictionType {
+        get { preferences.autocorrects ? .yes : .no }
+        set {}
+    }
 
-    /// Hardware keyboards: special keys and Control combinations.
+    /// Hardware keyboards: special keys and Control combinations. Held, they repeat (letters
+    /// repeat through the system's text input instead).
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         // While an input method composes, its keys (arrows, return) choose candidates.
         guard composition.isEmpty else {
@@ -654,11 +682,50 @@ final class TerminalUIView: UIView {
                 unhandled.insert(press)
                 continue
             }
-            onKey?(keyPress)
+            sendHardware(keyPress)
+            startKeyRepeat(keyPress, code: key.keyCode)
         }
         if !unhandled.isEmpty {
             super.pressesBegan(unhandled, with: event)
         }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if let code = keyRepeat?.code, presses.contains(where: { $0.key?.keyCode == code }) { stopKeyRepeat() }
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        stopKeyRepeat()
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private func sendHardware(_ keyPress: KeyPress) {
+        if keyPress.key == .backspace, keyPress.modifiers.isEmpty {
+            if !typed.isEmpty { typed.removeLast() }
+        } else {
+            forgetTyped()
+        }
+        onKey?(keyPress)
+    }
+
+    private func startKeyRepeat(_ keyPress: KeyPress, code: UIKeyboardHIDUsage) {
+        stopKeyRepeat()
+        let timing = preferences.keyRepeat
+        guard timing.isOn, keyPress.key != .escape else { return }
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: timing.delay)
+            while !Task.isCancelled {
+                self?.sendHardware(keyPress)
+                try? await Task.sleep(for: timing.interval)
+            }
+        }
+        keyRepeat = (code, task)
+    }
+
+    func stopKeyRepeat() {
+        keyRepeat?.task.cancel()
+        keyRepeat = nil
     }
 }
 
