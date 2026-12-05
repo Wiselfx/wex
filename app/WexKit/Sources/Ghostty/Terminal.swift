@@ -8,17 +8,24 @@ import GhosttyVt
 public final class Terminal {
     let handle: OpaquePointer
 
+    /// Called during ``write(_:)`` when the program starts (`true`) or ends (`false`) a
+    /// render hold (synchronized output, mode 2026). See ``RenderHoldPolicy``.
+    public var onRenderHold: ((Bool) -> Void)?
+    public private(set) var isRenderHeld = false
+
     /// A blank terminal.
     public init(cols: UInt16, rows: UInt16) throws(GhosttyError) {
         var handle: OpaquePointer?
         try check(ghostty_terminal_new(nil, &handle, cols, rows), "terminal_new")
         guard let handle else { throw GhosttyError(GHOSTTY_OUT_OF_MEMORY, "terminal_new") }
         self.handle = handle
+        installCallbacks()
     }
 
     /// Takes ownership of a terminal created by libghostty (e.g. by a snapshot decoder).
     init(adopting handle: OpaquePointer) {
         self.handle = handle
+        installCallbacks()
     }
 
     deinit {
@@ -74,7 +81,20 @@ public final class Terminal {
         return String(decoding: buffer.prefix(written), as: UTF8.self)
     }
 
-    private func value<T>(of key: GhosttyTerminalData, as: T.Type) -> T? {
+    private func installCallbacks() {
+        let renderHold: @convention(c) (OpaquePointer?, UnsafeMutableRawPointer?, Bool) -> Void = { _, userdata, held in
+            guard let userdata else { return }
+            let terminal = Unmanaged<Terminal>.fromOpaque(userdata).takeUnretainedValue()
+            terminal.isRenderHeld = held
+            terminal.onRenderHold?(held)
+        }
+        // libghostty takes callbacks and userdata as the pointer values themselves. The
+        // terminal owns the handle, so the unretained reference can't outlive it.
+        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque())
+        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(renderHold, to: UnsafeRawPointer.self))
+    }
+
+    private func value<T: BitwiseCopyable>(of key: GhosttyTerminalData, as: T.Type) -> T? {
         let value = UnsafeMutablePointer<T>.allocate(capacity: 1)
         defer { value.deallocate() }
         guard ghostty_terminal_get(handle, key, value) == GHOSTTY_SUCCESS else { return nil }

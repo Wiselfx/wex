@@ -46,13 +46,22 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             v(&Request {
                 id: 1,
                 call: Call::Hello(Hello {
-                    client: Software { name: "wex-ios".into(), version: "0.1.0".into() },
+                    client: Software {
+                        name: "wex-ios".into(),
+                        version: "0.1.0".into(),
+                    },
                     api_revision: API_REVISION,
                     snapshot_formats: vec![SNAPSHOT_FORMAT],
                 }),
             }),
         ),
-        ("request-block-list", v(&Request { id: 2, call: Call::BlockList })),
+        (
+            "request-block-list",
+            v(&Request {
+                id: 2,
+                call: Call::BlockList,
+            }),
+        ),
         (
             "request-block-create",
             v(&Request {
@@ -66,44 +75,80 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
                 }),
             }),
         ),
-        ("request-block-attach", v(&Request { id: 4, call: Call::BlockAttach(BlockRef { block: block() }) })),
+        (
+            "request-block-attach",
+            v(&Request {
+                id: 4,
+                call: Call::BlockAttach(BlockRef { block: block() }),
+            }),
+        ),
         (
             "response-hello",
             v(&ServerMessage::Response(Response::ok(
                 1,
                 &HelloResult {
-                    server: Software { name: "wex-server".into(), version: "0.1.0".into() },
+                    server: Software {
+                        name: "wex-server".into(),
+                        version: "0.1.0".into(),
+                    },
                     api_revision: API_REVISION,
                     snapshot_format: SNAPSHOT_FORMAT,
                     hostname: "devbox".into(),
                     seq: 17,
-                    limits: Limits { max_blocks: 64, scrollback_bytes: 67_108_864 },
+                    limits: Limits {
+                        max_blocks: 64,
+                        scrollback_bytes: 67_108_864,
+                    },
                 },
             ))),
         ),
-        ("response-block-info", v(&ServerMessage::Response(Response::ok(5, &info())))),
+        (
+            "response-block-info",
+            v(&ServerMessage::Response(Response::ok(5, &info()))),
+        ),
         (
             "response-block-list",
-            v(&ServerMessage::Response(Response::ok(2, &BlockListResult { blocks: vec![info()] }))),
+            v(&ServerMessage::Response(Response::ok(
+                2,
+                &BlockListResult {
+                    blocks: vec![info()],
+                },
+            ))),
         ),
         (
             "response-attach",
             v(&ServerMessage::Response(Response::ok(
                 4,
-                &AttachResult { ticket: "5f0c7e9a1b2d4c6e8f0a1b2c3d4e5f60".into(), path: "/api/data".into() },
+                &AttachResult {
+                    ticket: "5f0c7e9a1b2d4c6e8f0a1b2c3d4e5f60".into(),
+                    path: "/api/data".into(),
+                },
             ))),
         ),
         (
             "response-error",
-            v(&ServerMessage::Response(Response::err(6, ErrorCode::NotFound, "no such block"))),
+            v(&ServerMessage::Response(Response::err(
+                6,
+                ErrorCode::NotFound,
+                "no such block",
+            ))),
         ),
         (
             "event-block-exited",
-            v(&ServerMessage::Event(Event { seq: 18, kind: EventKind::BlockExited { block: block(), exit_code: 130 } })),
+            v(&ServerMessage::Event(Event {
+                seq: 18,
+                kind: EventKind::BlockExited {
+                    block: block(),
+                    exit_code: 130,
+                },
+            })),
         ),
         (
             "event-block-updated",
-            v(&ServerMessage::Event(Event { seq: 19, kind: EventKind::BlockUpdated { block: block() } })),
+            v(&ServerMessage::Event(Event {
+                seq: 19,
+                kind: EventKind::BlockUpdated { block: block() },
+            })),
         ),
     ]
 }
@@ -112,21 +157,49 @@ fn data_fixtures() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         (
             "server-snapshot-begin",
-            ServerFrame::SnapshotBegin { offset: 1_234_567_890_123, len: 39_217_152, compression: Compression::Deflate }
-                .encode(),
+            ServerFrame::SnapshotBegin {
+                offset: 1_234_567_890_123,
+                len: 39_217_152,
+                compression: Compression::Deflate,
+            }
+            .encode(),
         ),
-        ("server-snapshot-chunk", ServerFrame::SnapshotChunk(vec![0xde, 0xad, 0xbe, 0xef]).encode()),
+        (
+            "server-snapshot-chunk",
+            ServerFrame::SnapshotChunk(vec![0xde, 0xad, 0xbe, 0xef]).encode(),
+        ),
         ("server-snapshot-end", ServerFrame::SnapshotEnd.encode()),
         (
             "server-output",
-            ServerFrame::Output { offset: 4096, bytes: "\x1b[1mhi\x1b[0m \u{1f680}\r\n".as_bytes().to_vec() }.encode(),
+            ServerFrame::Output {
+                offset: 4096,
+                bytes: "\x1b[1mhi\x1b[0m \u{1f680}\r\n".as_bytes().to_vec(),
+            }
+            .encode(),
         ),
-        ("server-size", ServerFrame::Size { offset: 8192, cols: 120, rows: 40 }.encode()),
+        (
+            "server-size",
+            ServerFrame::Size {
+                offset: 8192,
+                cols: 120,
+                rows: 40,
+            }
+            .encode(),
+        ),
         ("server-exited", ServerFrame::Exited { code: -2 }.encode()),
-        ("client-input", ClientFrame::Input(b"ls -la\r".to_vec()).encode()),
+        (
+            "client-input",
+            ClientFrame::Input(b"ls -la\r".to_vec()).encode(),
+        ),
         (
             "client-resize",
-            ClientFrame::Resize { cols: 100, rows: 30, cell_width_px: 18, cell_height_px: 36 }.encode(),
+            ClientFrame::Resize {
+                cols: 100,
+                rows: 30,
+                cell_width_px: 18,
+                cell_height_px: 36,
+            }
+            .encode(),
         ),
         ("client-resync", ClientFrame::Resync.encode()),
     ]

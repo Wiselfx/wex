@@ -14,7 +14,13 @@ fn build() -> (Vec<u8>, String, u64) {
     })
     .unwrap();
     for i in 0..4000 {
-        e.feed(format!("\x1b[38;5;{}mline {i:04}\x1b[0m \u{4e16}\u{754c} \u{1f680}\r\n", i % 200 + 16).as_bytes());
+        e.feed(
+            format!(
+                "\x1b[38;5;{}mline {i:04}\x1b[0m \u{4e16}\u{754c} \u{1f680}\r\n",
+                i % 200 + 16
+            )
+            .as_bytes(),
+        );
     }
     e.feed(b"\x1b]2;fixture title\x07");
     e.feed(b"\x1b_Ga=T,f=32,s=1,v=1,i=9,q=2;/wAA/w==\x1b\\");
@@ -27,7 +33,9 @@ fn build() -> (Vec<u8>, String, u64) {
 fn snapshot_fixture_is_current() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../protocol/fixtures/snapshot");
     let (snap, text, offset) = build();
-    let meta = format!("{{\n  \"cols\": 60,\n  \"rows\": 12,\n  \"offset\": {offset},\n  \"title\": \"fixture title\"\n}}\n");
+    let meta = format!(
+        "{{\n  \"cols\": 60,\n  \"rows\": 12,\n  \"offset\": {offset},\n  \"title\": \"fixture title\"\n}}\n"
+    );
     if std::env::var_os("WEX_UPDATE_FIXTURES").is_some() {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("small.snap"), &snap).unwrap();
@@ -41,5 +49,8 @@ fn snapshot_fixture_is_current() {
     d.set_compress_history_enabled(true).unwrap();
     let restored = d.decode().unwrap();
     assert_eq!(restored.cols().unwrap(), 60);
-    assert_eq!(std::fs::read_to_string(dir.join("small.txt")).unwrap(), text);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("small.txt")).unwrap(),
+        text
+    );
 }
