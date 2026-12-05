@@ -1,0 +1,175 @@
+//! `/api/control`: JSON requests, responses and sequenced events.
+
+use std::{sync::Arc, time::Instant};
+
+use axum::{
+    extract::{
+        State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
+    response::Response as HttpResponse,
+};
+use tokio::sync::broadcast::error::RecvError;
+use wex_protocol::{
+    API_REVISION, CONTROL_SUBPROTOCOL, DATA_PATH, SNAPSHOT_FORMAT,
+    control::{
+        AttachResult, BlockListResult, Call, Empty, ErrorCode, HelloResult, Limits, Request,
+        Response, ServerMessage, Software,
+    },
+};
+
+use crate::{App, host::HostError};
+
+pub async fn upgrade(ws: WebSocketUpgrade, State(app): State<Arc<App>>) -> HttpResponse {
+    ws.protocols([CONTROL_SUBPROTOCOL])
+        .on_upgrade(move |socket| session(socket, app))
+}
+
+async fn session(mut socket: WebSocket, app: Arc<App>) {
+    let mut events = None;
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => {
+                let text = match incoming {
+                    Some(Ok(Message::Text(t))) => t,
+                    Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_))) => continue,
+                    _ => break,
+                };
+                let response = handle(&app, &text, &mut events);
+                if send(&mut socket, &ServerMessage::Response(response)).await.is_err() {
+                    break;
+                }
+            }
+            event = recv_event(&mut events) => match event {
+                Ok(e) => {
+                    if send(&mut socket, &ServerMessage::Event(e)).await.is_err() {
+                        break;
+                    }
+                }
+                // Too far behind: close; the client reconnects and re-lists.
+                Err(RecvError::Lagged(_)) | Err(RecvError::Closed) => break,
+            },
+        }
+    }
+}
+
+async fn recv_event(
+    events: &mut Option<tokio::sync::broadcast::Receiver<wex_protocol::control::Event>>,
+) -> Result<wex_protocol::control::Event, RecvError> {
+    match events {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn send(socket: &mut WebSocket, msg: &ServerMessage) -> Result<(), axum::Error> {
+    let text = serde_json::to_string(msg).unwrap_or_default();
+    socket.send(Message::Text(text.into())).await
+}
+
+fn handle(
+    app: &App,
+    text: &str,
+    events: &mut Option<tokio::sync::broadcast::Receiver<wex_protocol::control::Event>>,
+) -> Response {
+    let req: Request = match serde_json::from_str(text) {
+        Ok(r) => r,
+        Err(e) => {
+            let id = serde_json::from_str::<serde_json::Value>(text)
+                .ok()
+                .and_then(|v| v.get("id").and_then(serde_json::Value::as_u64))
+                .unwrap_or(0);
+            return Response::err(id, ErrorCode::BadRequest, e.to_string());
+        }
+    };
+    let id = req.id;
+    if events.is_none() && !matches!(req.call, Call::Hello(_)) {
+        return Response::err(id, ErrorCode::BadRequest, "send hello first");
+    }
+    let started = Instant::now();
+    let method = req.call.method();
+    let response = match req.call {
+        Call::Hello(h) => {
+            if h.api_revision == 0 || h.api_revision > API_REVISION {
+                return Response::err(
+                    id,
+                    ErrorCode::UnsupportedRevision,
+                    format!(
+                        "client revision {} is newer than server revision {API_REVISION}",
+                        h.api_revision
+                    ),
+                );
+            }
+            if !h.snapshot_formats.contains(&SNAPSHOT_FORMAT) {
+                return Response::err(
+                    id,
+                    ErrorCode::UnsupportedRevision,
+                    format!("server sends snapshot format {SNAPSHOT_FORMAT}; client lacks it"),
+                );
+            }
+            // Subscribe before reading seq: the client drops events with seq <= this one.
+            *events = Some(app.events.subscribe());
+            Response::ok(
+                id,
+                &HelloResult {
+                    server: Software {
+                        name: "wex-server".into(),
+                        version: env!("CARGO_PKG_VERSION").into(),
+                    },
+                    api_revision: API_REVISION,
+                    snapshot_format: SNAPSHOT_FORMAT,
+                    hostname: app.hostname.clone(),
+                    seq: app.events.current_seq(),
+                    limits: Limits {
+                        max_blocks: app.config.max_blocks,
+                        scrollback_bytes: app.config.scrollback_bytes as u64,
+                    },
+                },
+            )
+        }
+        Call::BlockList => Response::ok(
+            id,
+            &BlockListResult {
+                blocks: app.host.list(),
+            },
+        ),
+        Call::BlockGet(r) => match app.host.get(r.block) {
+            Ok(h) => Response::ok(id, &h.info()),
+            Err(e) => host_error(id, e),
+        },
+        Call::BlockCreate(c) => match app.host.create(c) {
+            Ok(info) => Response::ok(id, &info),
+            Err(e) => host_error(id, e),
+        },
+        Call::BlockClose(r) => match app.host.close(r.block) {
+            Ok(()) => Response::ok(id, &Empty {}),
+            Err(e) => host_error(id, e),
+        },
+        Call::BlockAttach(r) => match app.host.get(r.block) {
+            Ok(h) => Response::ok(
+                id,
+                &AttachResult {
+                    ticket: app.tickets.issue(h.id),
+                    path: DATA_PATH.into(),
+                },
+            ),
+            Err(e) => host_error(id, e),
+        },
+    };
+    tracing::debug!(
+        method,
+        elapsed_us = started.elapsed().as_micros() as u64,
+        "control"
+    );
+    response
+}
+
+fn host_error(id: u64, e: HostError) -> Response {
+    let code = match e {
+        HostError::NotFound(_) => ErrorCode::NotFound,
+        HostError::LimitReached(_) => ErrorCode::LimitReached,
+        HostError::BadSize => ErrorCode::BadRequest,
+        HostError::Spawn(_) => ErrorCode::Internal,
+    };
+    Response::err(id, code, e.to_string())
+}

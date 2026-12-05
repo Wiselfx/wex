@@ -1,0 +1,408 @@
+//! End to end: real server, real shells, WebSocket clients, and a libghostty mirror that must
+//! end up identical to what the server sees.
+
+use std::{
+    collections::VecDeque,
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream, connect_async,
+    tungstenite::{Message, client::IntoClientRequest, http::HeaderValue},
+};
+use wex_protocol::{
+    API_REVISION, CONTROL_SUBPROTOCOL, DATA_SUBPROTOCOL, SNAPSHOT_FORMAT,
+    data::{ClientFrame, ServerFrame},
+};
+use wex_server::{App, Config, router};
+use wex_term::Mirror;
+
+type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+async fn start_server() -> (SocketAddr, Arc<App>) {
+    let app = App::new(Config {
+        default_command: vec!["/bin/sh".into()],
+        ..Config::default()
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let routes = router(app.clone());
+    tokio::spawn(async move { axum::serve(listener, routes).await });
+    (addr, app)
+}
+
+async fn ws(url: String, protocol: &str) -> Ws {
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_str(protocol).unwrap(),
+    );
+    let (ws, resp) = connect_async(req).await.unwrap();
+    assert_eq!(
+        resp.headers().get("sec-websocket-protocol").unwrap(),
+        protocol,
+        "server must confirm the subprotocol"
+    );
+    ws
+}
+
+fn tail(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+struct Control {
+    ws: Ws,
+    next_id: u64,
+    events: VecDeque<Value>,
+}
+
+impl Control {
+    async fn connect(addr: SocketAddr) -> Self {
+        Self {
+            ws: ws(format!("ws://{addr}/api/control"), CONTROL_SUBPROTOCOL).await,
+            next_id: 1,
+            events: VecDeque::new(),
+        }
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut req = json!({"id": id, "method": method});
+        if !params.is_null() {
+            req["params"] = params;
+        }
+        self.ws
+            .send(Message::Text(req.to_string().into()))
+            .await
+            .unwrap();
+        loop {
+            let msg = tokio::time::timeout(Duration::from_secs(10), self.ws.next())
+                .await
+                .expect("control response timed out")
+                .unwrap()
+                .unwrap();
+            let Message::Text(t) = msg else { continue };
+            let v: Value = serde_json::from_str(&t).unwrap();
+            if v.get("event").is_some() {
+                self.events.push_back(v);
+                continue;
+            }
+            assert_eq!(v["id"], id);
+            return match v.get("error") {
+                Some(e) => Err(e.clone()),
+                None => Ok(v["result"].clone()),
+            };
+        }
+    }
+
+    async fn hello(&mut self) -> Value {
+        self.call(
+            "hello",
+            json!({"client": {"name": "e2e", "version": "0"}, "api_revision": API_REVISION, "snapshot_formats": [SNAPSHOT_FORMAT]}),
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn wait_event(&mut self, name: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(i) = self.events.iter().position(|e| e["event"] == name) {
+                return self.events.remove(i).unwrap();
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            let msg = tokio::time::timeout(left, self.ws.next())
+                .await
+                .unwrap_or_else(|_| panic!("no {name} event"))
+                .unwrap()
+                .unwrap();
+            if let Message::Text(t) = msg {
+                self.events.push_back(serde_json::from_str(&t).unwrap());
+            }
+        }
+    }
+}
+
+struct Data {
+    ws: Ws,
+    mirror: Mirror,
+    snapshots: usize,
+}
+
+impl Data {
+    async fn attach(addr: SocketAddr, control: &mut Control, block: &str) -> Self {
+        let r = control
+            .call("block.attach", json!({"block": block}))
+            .await
+            .unwrap();
+        let url = format!(
+            "ws://{addr}{}?ticket={}",
+            r["path"].as_str().unwrap(),
+            r["ticket"].as_str().unwrap()
+        );
+        Self {
+            ws: ws(url, DATA_SUBPROTOCOL).await,
+            mirror: Mirror::new(),
+            snapshots: 0,
+        }
+    }
+
+    async fn send(&mut self, f: ClientFrame) {
+        self.ws
+            .send(Message::Binary(f.encode().into()))
+            .await
+            .unwrap();
+    }
+
+    /// Apply frames until `done` holds. The (expensive) check runs at most every 50 ms, or
+    /// whenever the socket goes quiet, and the deadline is enforced even mid-flood.
+    async fn until(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        mut done: impl FnMut(&Mirror) -> bool,
+    ) {
+        let deadline = Instant::now() + timeout;
+        let mut last_check = Instant::now() - Duration::from_secs(1);
+        loop {
+            let now = Instant::now();
+            if self.mirror.is_live() && now - last_check >= Duration::from_millis(50) {
+                last_check = now;
+                if done(&self.mirror) {
+                    return;
+                }
+            }
+            if now >= deadline {
+                panic!(
+                    "timed out waiting for {what}; screen tail:\n{}",
+                    tail(&self.mirror.plain_text().unwrap_or_default(), 10)
+                );
+            }
+            match tokio::time::timeout(Duration::from_millis(50), self.ws.next()).await {
+                Ok(Some(Ok(Message::Binary(b)))) => {
+                    let frame = ServerFrame::decode(&b).unwrap();
+                    if matches!(frame, ServerFrame::SnapshotBegin { .. }) {
+                        self.snapshots += 1;
+                    }
+                    self.mirror.apply(frame).unwrap();
+                }
+                Ok(Some(Ok(_))) => {}
+                Ok(other) => panic!("data socket ended while waiting for {what}: {other:?}"),
+                // Quiet: check now.
+                Err(_) => last_check = Instant::now() - Duration::from_secs(1),
+            }
+        }
+    }
+
+    fn text(&self) -> String {
+        self.mirror.plain_text().unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hello_is_required_and_revisions_are_checked() {
+    let (addr, _app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    let err = c.call("block.list", Value::Null).await.unwrap_err();
+    assert_eq!(err["code"], "bad_request");
+    let err = c
+        .call(
+            "hello",
+            json!({"client": {"name": "x", "version": "0"}, "api_revision": API_REVISION + 1, "snapshot_formats": [SNAPSHOT_FORMAT]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], "unsupported_revision");
+    let hello = c.hello().await;
+    assert_eq!(hello["api_revision"], API_REVISION);
+    assert_eq!(hello["snapshot_format"], SNAPSHOT_FORMAT);
+    let err = c
+        .call(
+            "block.get",
+            json!({"block": "block:00000000-0000-7000-8000-000000000000"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], "not_found");
+    let err = c
+        .call("block.create", json!({"cols": 0, "rows": 24}))
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], "bad_request");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shell_session_round_trip() {
+    let (addr, app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let info = c
+        .call("block.create", json!({"cols": 80, "rows": 24}))
+        .await
+        .unwrap();
+    let block = info["id"].as_str().unwrap().to_owned();
+    assert_eq!(info["state"], "running");
+    c.wait_event("block.created").await;
+
+    let mut d = Data::attach(addr, &mut c, &block).await;
+    d.until("first snapshot", Duration::from_secs(10), |_| true)
+        .await;
+
+    // Keystroke to echo, measured through the whole stack.
+    let t = Instant::now();
+    d.send(ClientFrame::Input(b"echo wex-$((6*7))\r".to_vec()))
+        .await;
+    d.until("command output", Duration::from_secs(10), |m| {
+        m.plain_text().unwrap().contains("wex-42")
+    })
+    .await;
+    eprintln!(
+        "input -> output through server and mirror: {:?}",
+        t.elapsed()
+    );
+
+    // Tickets are single-use.
+    let r = c
+        .call("block.attach", json!({"block": block}))
+        .await
+        .unwrap();
+    let url = format!(
+        "ws://{addr}/api/data?ticket={}",
+        r["ticket"].as_str().unwrap()
+    );
+    let mut ok = url.clone().into_client_request().unwrap();
+    ok.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(DATA_SUBPROTOCOL),
+    );
+    let first = connect_async(ok).await;
+    assert!(first.is_ok());
+    let mut again = url.into_client_request().unwrap();
+    again.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(DATA_SUBPROTOCOL),
+    );
+    assert!(
+        connect_async(again).await.is_err(),
+        "reused ticket must be refused"
+    );
+
+    // Resize reaches the PTY (the shell sees it) and every mirror.
+    d.send(ClientFrame::Resize {
+        cols: 100,
+        rows: 30,
+        cell_width_px: 9,
+        cell_height_px: 18,
+    })
+    .await;
+    d.send(ClientFrame::Input(b"stty size\r".to_vec())).await;
+    d.until("new size and prompt", Duration::from_secs(10), |m| {
+        m.plain_text().unwrap().ends_with("30 100\n#")
+    })
+    .await;
+    let t = d.mirror.terminal().unwrap();
+    assert_eq!((t.cols().unwrap(), t.rows().unwrap()), (100, 30));
+
+    // A second client attaching now sees exactly the same terminal.
+    let mut d2 = Data::attach(addr, &mut c, &block).await;
+    let expected = d.text();
+    d2.until("second client snapshot", Duration::from_secs(10), |_| true)
+        .await;
+    assert_eq!(d2.text(), expected);
+
+    // Title changes are announced.
+    d.send(ClientFrame::Input(
+        b"printf '\\033]2;wex title\\007'\r".to_vec(),
+    ))
+    .await;
+    // Notify-then-fetch: each block.updated means "look again"; earlier ones (the resize)
+    // may still be queued, so fetch until the title shows up.
+    let mut title = Value::Null;
+    for _ in 0..10 {
+        c.wait_event("block.updated").await;
+        title = c.call("block.get", json!({"block": block})).await.unwrap()["title"].clone();
+        if title == "wex title" {
+            break;
+        }
+    }
+    assert_eq!(title, "wex title");
+    assert_eq!(app.host.list().len(), 1);
+
+    // Exit is reported on both channels.
+    d.send(ClientFrame::Input(b"exit 3\r".to_vec())).await;
+    d.until("exit", Duration::from_secs(10), |m| m.exit_code().is_some())
+        .await;
+    assert_eq!(d.mirror.exit_code(), Some(3));
+    let ev = c.wait_event("block.exited").await;
+    assert_eq!(ev["data"]["exit_code"], 3);
+    let got = c.call("block.get", json!({"block": block})).await.unwrap();
+    assert_eq!(got["state"], "exited");
+
+    c.call("block.close", json!({"block": block}))
+        .await
+        .unwrap();
+    c.wait_event("block.closed").await;
+    assert!(app.host.list().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flood_streams_exactly_and_slow_clients_resync() {
+    let (addr, _app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let info = c
+        .call(
+            "block.create",
+            json!({"cols": 120, "rows": 40, "command": ["/bin/sh", "-c", "read go; seq 1 2000000; echo FLOOD-DONE; sleep 60"]}),
+        )
+        .await
+        .unwrap();
+    let block = info["id"].as_str().unwrap().to_owned();
+
+    let mut fast = Data::attach(addr, &mut c, &block).await;
+    let mut slow = Data::attach(addr, &mut c, &block).await;
+    fast.until("snapshot", Duration::from_secs(10), |_| true)
+        .await;
+    slow.until("snapshot", Duration::from_secs(10), |_| true)
+        .await;
+
+    let t = Instant::now();
+    fast.send(ClientFrame::Input(b"go\r".to_vec())).await;
+    // `slow` reads nothing while the flood runs; the server must not buffer without bound.
+    fast.until("flood end", Duration::from_secs(60), |m| {
+        m.plain_text().unwrap().contains("FLOOD-DONE")
+    })
+    .await;
+    let elapsed = t.elapsed();
+    eprintln!(
+        "flood: {:.1} MB in {elapsed:?} ({:.0} MB/s through server + mirror)",
+        fast.mirror.offset() as f64 / 1e6,
+        fast.mirror.offset() as f64 / 1e6 / elapsed.as_secs_f64()
+    );
+
+    let expected = fast.text();
+    slow.until("slow client to converge", Duration::from_secs(60), |m| {
+        m.plain_text().unwrap() == expected
+    })
+    .await;
+    eprintln!("slow client snapshots: {}", slow.snapshots);
+    assert!(
+        slow.snapshots >= 2,
+        "slow client was resynced with a fresh snapshot"
+    );
+
+    // A fresh client attaching after the flood matches too.
+    let mut late = Data::attach(addr, &mut c, &block).await;
+    late.until("late snapshot", Duration::from_secs(30), |m| {
+        m.plain_text().unwrap() == expected
+    })
+    .await;
+    assert_eq!(late.mirror.offset(), fast.mirror.offset());
+}

@@ -1,0 +1,521 @@
+//! One block: a PTY, its program, and the libghostty-vt engine, run by a dedicated thread.
+//!
+//! Threads per block:
+//!
+//! - **actor**: owns the [`Engine`] (libghostty terminals are not `Send`). Feeds output, fans
+//!   it out to subscribers with offsets, takes snapshots, applies resizes. Because one thread
+//!   does all of this in order, a snapshot and the live stream after it always line up.
+//! - **reader**: blocking PTY reads; hands whatever is available to the actor at once (no
+//!   timers, no batching delay).
+//! - **writer**: blocking PTY writes, so a program that stops reading input can never stall
+//!   output processing.
+//! - **waiter**: waits for the program to exit.
+//!
+//! The actor is driven only by [`BlockCmd`] messages: this is the boundary that moves into a
+//! separate `wex-ptyd` process later, so programs survive server upgrades.
+
+use std::{
+    io::{Read, Write},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+use tokio::sync::mpsc as tokio_mpsc;
+use wex_protocol::{
+    control::{BlockInfo, BlockState, EventKind},
+    data::ServerFrame,
+    ids::BlockId,
+};
+use wex_term::{Engine, EngineConfig};
+
+use crate::events::Events;
+
+/// A subscriber further behind than this (unsent live output) is dropped back to a snapshot.
+pub const OVERFLOW_BYTES: usize = 1024 * 1024;
+/// ...and gets that snapshot once it has drained below this.
+const RESUME_BYTES: usize = 64 * 1024;
+const TICK: Duration = Duration::from_millis(50);
+const READ_BUF: usize = 64 * 1024;
+
+/// What a data socket receives from its block.
+#[derive(Debug)]
+pub enum Outbound {
+    /// A full snapshot at `offset`; everything after it continues from there.
+    Snapshot {
+        offset: u64,
+        bytes: Arc<Vec<u8>>,
+    },
+    Frame(ServerFrame),
+}
+
+/// A data socket's handle, held by the actor.
+pub struct Subscriber {
+    pub id: u64,
+    pub tx: tokio_mpsc::UnboundedSender<Outbound>,
+    /// Bytes of live output queued but not yet written to the socket.
+    pub queued: Arc<AtomicUsize>,
+}
+
+struct SubState {
+    sub: Subscriber,
+    overflowed: bool,
+}
+
+pub enum BlockCmd {
+    Input(Vec<u8>),
+    Resize {
+        cols: u16,
+        rows: u16,
+        cell_width_px: u32,
+        cell_height_px: u32,
+    },
+    Attach(Subscriber),
+    Resync(u64),
+    Detach(u64),
+    Close,
+}
+
+enum Msg {
+    Cmd(BlockCmd),
+    Output(Vec<u8>),
+    Eof,
+    Exited(i32),
+}
+
+pub struct SpawnSpec {
+    pub id: BlockId,
+    pub command: Vec<String>,
+    pub cwd: Option<String>,
+    pub env: Vec<(String, String)>,
+    pub engine: EngineConfig,
+}
+
+/// Cheap, cloneable handle to a running block.
+#[derive(Clone)]
+pub struct BlockHandle {
+    pub id: BlockId,
+    tx: mpsc::Sender<Msg>,
+    info: Arc<Mutex<BlockInfo>>,
+}
+
+impl BlockHandle {
+    pub fn send(&self, cmd: BlockCmd) -> bool {
+        self.tx.send(Msg::Cmd(cmd)).is_ok()
+    }
+
+    pub fn info(&self) -> BlockInfo {
+        self.info.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle> {
+    let size = PtySize {
+        rows: spec.engine.rows,
+        cols: spec.engine.cols,
+        pixel_width: (u32::from(spec.engine.cols) * spec.engine.cell_width_px).min(u16::MAX.into())
+            as u16,
+        pixel_height: (u32::from(spec.engine.rows) * spec.engine.cell_height_px)
+            .min(u16::MAX.into()) as u16,
+    };
+    let pair = native_pty_system().openpty(size)?;
+
+    let mut cmd = match spec.command.split_first() {
+        Some((prog, args)) => {
+            let mut c = CommandBuilder::new(prog);
+            c.args(args);
+            c
+        }
+        None => CommandBuilder::new_default_prog(),
+    };
+    if let Some(cwd) = &spec.cwd {
+        cmd.cwd(cwd);
+    } else if let Some(home) = std::env::var_os("HOME") {
+        cmd.cwd(home);
+    }
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("TERM_PROGRAM", "wex");
+    cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+    cmd.env("WEX_BLOCK", spec.id.to_string());
+    for (k, v) in &spec.env {
+        cmd.env(k, v);
+    }
+
+    let mut child = pair.slave.spawn_command(cmd)?;
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader()?;
+    let mut writer = pair.master.take_writer()?;
+    let killer = child.clone_killer();
+
+    let info = Arc::new(Mutex::new(BlockInfo {
+        id: spec.id,
+        command: spec.command.clone(),
+        title: String::new(),
+        pwd: spec.cwd.clone().unwrap_or_default(),
+        cols: spec.engine.cols,
+        rows: spec.engine.rows,
+        state: BlockState::Running,
+        exit_code: None,
+        created_at: unix_ms(),
+    }));
+
+    let (tx, rx) = mpsc::channel::<Msg>();
+    let (write_tx, write_rx) = mpsc::channel::<Vec<u8>>();
+    let name = |what: &str| format!("wex-{what}-{}", &spec.id.uuid().simple().to_string()[24..]);
+
+    thread::Builder::new().name(name("rd")).spawn({
+        let tx = tx.clone();
+        move || {
+            let mut buf = vec![0u8; READ_BUF];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if tx.send(Msg::Output(buf[..n].to_vec())).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+            let _ = tx.send(Msg::Eof);
+        }
+    })?;
+
+    thread::Builder::new().name(name("wr")).spawn(move || {
+        while let Ok(bytes) = write_rx.recv() {
+            if writer
+                .write_all(&bytes)
+                .and_then(|()| writer.flush())
+                .is_err()
+            {
+                break;
+            }
+        }
+    })?;
+
+    thread::Builder::new().name(name("wait")).spawn({
+        let tx = tx.clone();
+        move || {
+            let code = child.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
+            let _ = tx.send(Msg::Exited(code));
+        }
+    })?;
+
+    // libghostty terminals are not `Send`: the engine is created on the actor thread.
+    let engine_cfg = spec.engine.clone();
+    let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+    let mut actor = ActorParts {
+        id: spec.id,
+        master: pair.master,
+        write_tx,
+        killer,
+        info: info.clone(),
+        events,
+    };
+    thread::Builder::new()
+        .name(name("blk"))
+        .spawn(move || match Engine::new(&engine_cfg) {
+            Ok(engine) => {
+                let _ = ready_tx.send(Ok(()));
+                actor.into_actor(engine).run(rx);
+            }
+            Err(e) => {
+                let _ = actor.killer.kill();
+                let _ = ready_tx.send(Err(format!("libghostty: {e:?}")));
+            }
+        })?;
+    ready_rx
+        .recv()
+        .map_err(|_| anyhow::anyhow!("block thread died during startup"))?
+        .map_err(|e| anyhow::anyhow!(e))?;
+
+    Ok(BlockHandle {
+        id: spec.id,
+        tx,
+        info,
+    })
+}
+
+/// Everything the actor needs except the engine, which must be built on its own thread.
+struct ActorParts {
+    id: BlockId,
+    master: Box<dyn MasterPty + Send>,
+    write_tx: mpsc::Sender<Vec<u8>>,
+    killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
+    info: Arc<Mutex<BlockInfo>>,
+    events: Arc<Events>,
+}
+
+impl ActorParts {
+    fn into_actor(self, engine: Engine) -> Actor {
+        Actor {
+            id: self.id,
+            engine,
+            master: self.master,
+            write_tx: self.write_tx,
+            killer: self.killer,
+            info: self.info,
+            events: self.events,
+            subs: Vec::new(),
+            eof: false,
+            exit_code: None,
+            exited_reported: false,
+            closing: false,
+        }
+    }
+}
+
+struct Actor {
+    id: BlockId,
+    engine: Engine,
+    master: Box<dyn MasterPty + Send>,
+    write_tx: mpsc::Sender<Vec<u8>>,
+    killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
+    info: Arc<Mutex<BlockInfo>>,
+    events: Arc<Events>,
+    subs: Vec<SubState>,
+    eof: bool,
+    exit_code: Option<i32>,
+    exited_reported: bool,
+    closing: bool,
+}
+
+impl Actor {
+    fn run(mut self, rx: mpsc::Receiver<Msg>) {
+        let mut last_compress = Instant::now();
+        loop {
+            let msg = match rx.recv_timeout(TICK) {
+                Ok(m) => Some(m),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            let idle = msg.is_none();
+            match msg {
+                Some(Msg::Output(bytes)) => self.output(bytes, &rx),
+                Some(Msg::Eof) => self.eof = true,
+                Some(Msg::Exited(code)) => self.exit_code = Some(code),
+                Some(Msg::Cmd(cmd)) => self.command(cmd),
+                None => {}
+            }
+            if self.closing {
+                break;
+            }
+            self.maybe_report_exit();
+            self.resume_overflowed();
+            // Compress history while idle, in small steps.
+            if idle && last_compress.elapsed() >= Duration::from_secs(1) {
+                let _ = self.engine.compress_step();
+                last_compress = Instant::now();
+            }
+        }
+        self.subs.clear();
+        self.events.emit(EventKind::BlockClosed { block: self.id });
+    }
+
+    fn output(&mut self, mut bytes: Vec<u8>, rx: &mpsc::Receiver<Msg>) {
+        // Coalesce output that is already queued (never wait for more).
+        while bytes.len() < 4 * READ_BUF {
+            match rx.try_recv() {
+                Ok(Msg::Output(more)) => bytes.extend_from_slice(&more),
+                Ok(other) => {
+                    self.feed(bytes);
+                    self.handle_deferred(other);
+                    return;
+                }
+                Err(_) => break,
+            }
+        }
+        self.feed(bytes);
+    }
+
+    fn handle_deferred(&mut self, msg: Msg) {
+        match msg {
+            Msg::Output(bytes) => self.feed(bytes),
+            Msg::Eof => self.eof = true,
+            Msg::Exited(code) => self.exit_code = Some(code),
+            Msg::Cmd(cmd) => self.command(cmd),
+        }
+    }
+
+    fn feed(&mut self, bytes: Vec<u8>) {
+        let offset = self.engine.offset();
+        let fx = self.engine.feed(&bytes);
+        if !fx.replies.is_empty() {
+            let _ = self.write_tx.send(fx.replies);
+        }
+        if fx.metadata_changed {
+            self.update_info();
+            self.events.emit(EventKind::BlockUpdated { block: self.id });
+        }
+        let frame = ServerFrame::Output { offset, bytes };
+        self.broadcast(&frame);
+    }
+
+    fn command(&mut self, cmd: BlockCmd) {
+        match cmd {
+            BlockCmd::Input(bytes) => {
+                if self.exit_code.is_none() {
+                    let _ = self.write_tx.send(bytes);
+                }
+            }
+            BlockCmd::Resize {
+                cols,
+                rows,
+                cell_width_px,
+                cell_height_px,
+            } => self.resize(cols, rows, cell_width_px, cell_height_px),
+            BlockCmd::Attach(sub) => {
+                let mut state = SubState {
+                    sub,
+                    overflowed: false,
+                };
+                if self.send_snapshot(&mut state) {
+                    if let Some(code) = self.exit_code.filter(|_| self.eof) {
+                        let _ = state
+                            .sub
+                            .tx
+                            .send(Outbound::Frame(ServerFrame::Exited { code }));
+                    }
+                    self.subs.push(state);
+                }
+            }
+            BlockCmd::Resync(id) => {
+                if let Some(i) = self.subs.iter().position(|s| s.sub.id == id) {
+                    let mut state = self.subs.swap_remove(i);
+                    if self.send_snapshot(&mut state) {
+                        self.subs.push(state);
+                    }
+                }
+            }
+            BlockCmd::Detach(id) => self.subs.retain(|s| s.sub.id != id),
+            BlockCmd::Close => {
+                let _ = self.killer.kill();
+                self.closing = true;
+            }
+        }
+    }
+
+    fn resize(&mut self, cols: u16, rows: u16, cw: u32, ch: u32) {
+        if cols == 0 || rows == 0 {
+            return;
+        }
+        if (cols, rows) == (self.engine.cols(), self.engine.rows()) {
+            return;
+        }
+        let _ = self.master.resize(PtySize {
+            rows,
+            cols,
+            pixel_width: (u32::from(cols) * cw).min(u16::MAX.into()) as u16,
+            pixel_height: (u32::from(rows) * ch).min(u16::MAX.into()) as u16,
+        });
+        if let Ok(fx) = self.engine.resize(cols, rows, cw, ch)
+            && !fx.replies.is_empty()
+        {
+            let _ = self.write_tx.send(fx.replies);
+        }
+        let frame = ServerFrame::Size {
+            offset: self.engine.offset(),
+            cols,
+            rows,
+        };
+        self.broadcast(&frame);
+        self.update_info();
+        self.events.emit(EventKind::BlockUpdated { block: self.id });
+    }
+
+    /// Send a fresh snapshot to one subscriber. Returns false if it is gone.
+    fn send_snapshot(&mut self, state: &mut SubState) -> bool {
+        let bytes = match self.engine.snapshot() {
+            Ok(b) => Arc::new(b),
+            Err(e) => {
+                tracing::error!(block = %self.id, "snapshot failed: {e:?}");
+                return false;
+            }
+        };
+        state.overflowed = false;
+        state
+            .sub
+            .tx
+            .send(Outbound::Snapshot {
+                offset: self.engine.offset(),
+                bytes,
+            })
+            .is_ok()
+    }
+
+    fn broadcast(&mut self, frame: &ServerFrame) {
+        let len = match frame {
+            ServerFrame::Output { bytes, .. } => bytes.len(),
+            _ => 0,
+        };
+        self.subs.retain_mut(|s| {
+            if s.overflowed {
+                return !s.sub.tx.is_closed();
+            }
+            if s.sub.queued.load(Ordering::Acquire) > OVERFLOW_BYTES {
+                // Too far behind: stop queueing; it gets a snapshot once drained.
+                s.overflowed = true;
+                tracing::debug!(sub = s.sub.id, "subscriber overflowed; will resync");
+                return !s.sub.tx.is_closed();
+            }
+            s.sub.queued.fetch_add(len, Ordering::AcqRel);
+            s.sub.tx.send(Outbound::Frame(frame.clone())).is_ok()
+        });
+    }
+
+    fn resume_overflowed(&mut self) {
+        if !self.subs.iter().any(|s| s.overflowed) {
+            return;
+        }
+        let mut subs = std::mem::take(&mut self.subs);
+        subs.retain_mut(|s| {
+            if s.overflowed && s.sub.queued.load(Ordering::Acquire) < RESUME_BYTES {
+                return self.send_snapshot(s);
+            }
+            !s.sub.tx.is_closed()
+        });
+        self.subs = subs;
+    }
+
+    fn maybe_report_exit(&mut self) {
+        if self.exited_reported || !self.eof {
+            return;
+        }
+        let Some(code) = self.exit_code else { return };
+        self.exited_reported = true;
+        {
+            let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+            info.state = BlockState::Exited;
+            info.exit_code = Some(code);
+        }
+        self.broadcast(&ServerFrame::Exited { code });
+        self.events.emit(EventKind::BlockExited {
+            block: self.id,
+            exit_code: code,
+        });
+    }
+
+    fn update_info(&mut self) {
+        let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        info.title = self.engine.title();
+        let pwd = self.engine.pwd();
+        if !pwd.is_empty() {
+            info.pwd = pwd;
+        }
+        info.cols = self.engine.cols();
+        info.rows = self.engine.rows();
+    }
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
