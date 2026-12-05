@@ -21,13 +21,14 @@ struct KeyboardSettingsView: View {
             Section {
                 Toggle("Key Repeat", isOn: $settings.hardwareKeyRepeats)
                 if settings.hardwareKeyRepeats {
+                    Toggle("Repeat Held Letters", isOn: $settings.hardwareRepeatsLetters)
                     TimingRow("Delay Until Repeat", value: $settings.hardwareRepeatDelay, in: 0.15...1.0)
                     TimingRow("Repeat Interval", value: $settings.hardwareRepeatInterval, in: 0.015...0.2)
                 }
             } header: {
                 Text("Hardware Keyboard")
             } footer: {
-                Text("Repeats held arrows, Backspace, Return and Control or Option shortcuts. Letters follow the system setting.")
+                Text("Repeats held arrows, Backspace, Return and Control or Option shortcuts. Repeat Held Letters: letters, digits and punctuation repeat too, instead of showing accented forms; not while an input method composes (Chinese, Japanese, Korean).")
             }
 
             Section {
@@ -64,6 +65,7 @@ struct KeyboardSettingsView: View {
         settings.keyBarLayout = .standard
         settings.keyBarSymbols = false
         settings.hardwareKeyRepeats = true
+        settings.hardwareRepeatsLetters = true
         settings.hardwareRepeatDelay = 0.4
         settings.hardwareRepeatInterval = 0.04
         settings.joystickDelay = 0.32

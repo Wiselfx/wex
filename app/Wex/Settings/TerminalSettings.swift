@@ -53,6 +53,11 @@ final class TerminalSettings {
         didSet { defaults.set(hardwareKeyRepeats, forKey: Key.hardwareKeyRepeats) }
     }
 
+    /// Held letters repeat instead of showing their accented forms.
+    var hardwareRepeatsLetters: Bool {
+        didSet { defaults.set(hardwareRepeatsLetters, forKey: Key.hardwareRepeatsLetters) }
+    }
+
     /// Seconds.
     var hardwareRepeatDelay: Double {
         didSet { defaults.set(hardwareRepeatDelay, forKey: Key.hardwareRepeatDelay) }
@@ -90,6 +95,7 @@ final class TerminalSettings {
     var keyRepeat: KeyRepeat {
         KeyRepeat(
             isOn: hardwareKeyRepeats,
+            repeatsLetters: hardwareKeyRepeats && hardwareRepeatsLetters,
             delay: .milliseconds(Int(hardwareRepeatDelay * 1000)),
             interval: .milliseconds(Int(hardwareRepeatInterval * 1000))
         )
@@ -193,6 +199,7 @@ final class TerminalSettings {
         static let autocorrects = "keyboard.autocorrects"
         static let keepsKeyboardOpen = "keyboard.keepsOpen"
         static let hardwareKeyRepeats = "keyboard.hardwareRepeat"
+        static let hardwareRepeatsLetters = "keyboard.hardwareRepeatsLetters"
         static let hardwareRepeatDelay = "keyboard.hardwareRepeatDelay"
         static let hardwareRepeatInterval = "keyboard.hardwareRepeatInterval"
         static let joystickDelay = "keyboard.joystickDelay"
@@ -219,6 +226,7 @@ final class TerminalSettings {
             Key.keyBarHaptics: true,
             Key.keepsKeyboardOpen: true,
             Key.hardwareKeyRepeats: true,
+            Key.hardwareRepeatsLetters: true,
             Key.hardwareRepeatDelay: 0.4,
             Key.hardwareRepeatInterval: 0.04,
             Key.joystickDelay: 0.32,
@@ -236,6 +244,7 @@ final class TerminalSettings {
         autocorrects = defaults.bool(forKey: Key.autocorrects)
         keepsKeyboardOpen = defaults.bool(forKey: Key.keepsKeyboardOpen)
         hardwareKeyRepeats = defaults.bool(forKey: Key.hardwareKeyRepeats)
+        hardwareRepeatsLetters = defaults.bool(forKey: Key.hardwareRepeatsLetters)
         hardwareRepeatDelay = defaults.double(forKey: Key.hardwareRepeatDelay)
         hardwareRepeatInterval = defaults.double(forKey: Key.hardwareRepeatInterval)
         joystickDelay = defaults.double(forKey: Key.joystickDelay)

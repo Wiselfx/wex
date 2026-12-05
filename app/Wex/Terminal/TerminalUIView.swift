@@ -732,12 +732,19 @@ final class TerminalUIView: UIView {
         }
         var unhandled = Set<UIPress>()
         for press in presses {
-            guard let key = press.key, let keyPress = keyPress(for: key) else {
+            guard let key = press.key else {
                 unhandled.insert(press)
                 continue
             }
-            sendHardware(keyPress)
-            startKeyRepeat(keyPress, code: key.keyCode)
+            if let keyPress = keyPress(for: key) {
+                sendHardware(keyPress)
+                startKeyRepeat(code: key.keyCode) { [weak self] in self?.sendHardware(keyPress) }
+            } else if let text = repeatingText(for: key) {
+                insertText(text)
+                startKeyRepeat(code: key.keyCode) { [weak self] in self?.insertText(text) }
+            } else {
+                unhandled.insert(press)
+            }
         }
         if !unhandled.isEmpty {
             super.pressesBegan(unhandled, with: event)
@@ -763,14 +770,34 @@ final class TerminalUIView: UIView {
         onKey?(keyPress)
     }
 
-    private func startKeyRepeat(_ keyPress: KeyPress, code: UIKeyboardHIDUsage) {
+    /// The text of a plain text key taken here so it repeats when held (Repeat Held Letters),
+    /// or nil to leave it to the system: Command shortcuts, dead keys, input methods.
+    private func repeatingText(for key: UIKey) -> String? {
+        guard preferences.keyRepeat.repeatsLetters,
+              key.modifierFlags.isDisjoint(with: [.command, .control, .alternate]),
+              !usesComposingInputMethod
+        else { return nil }
+        let text = key.characters
+        guard text.count == 1, let scalar = text.unicodeScalars.first,
+              !CharacterSet.controlCharacters.contains(scalar), scalar.properties.generalCategory != .privateUse
+        else { return nil }
+        return text
+    }
+
+    /// Chinese, Japanese and Korean keyboards compose text from keystrokes.
+    private var usesComposingInputMethod: Bool {
+        let language = textInputMode?.primaryLanguage ?? ""
+        return ["zh", "ja", "ko", "yue"].contains { language.hasPrefix($0) }
+    }
+
+    private func startKeyRepeat(code: UIKeyboardHIDUsage, send: @escaping @MainActor () -> Void) {
         stopKeyRepeat()
         let timing = preferences.keyRepeat
-        guard timing.isOn, keyPress.key != .escape else { return }
-        let task = Task { [weak self] in
+        guard timing.isOn, code != .keyboardEscape else { return }
+        let task = Task { @MainActor in
             try? await Task.sleep(for: timing.delay)
             while !Task.isCancelled {
-                self?.sendHardware(keyPress)
+                send()
                 try? await Task.sleep(for: timing.interval)
             }
         }

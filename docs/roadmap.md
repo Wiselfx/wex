@@ -33,6 +33,7 @@ Phases. ✅ done, ⏳ open.
   Backspace), Keep Keyboard Open, hardware key repeat, key bar layout, characters and
   symbols, joystick timing. ✅ Undoable close (`block.undo_close`, Undo banner, ⌘⇧T).
   ✅ Appearance: color scheme, tint with theme, cursor blink speed, improved text contrast.
+  ✅ Repeat Held Letters: hardware text keys repeat instead of opening the accent menu.
   ✅ Cursor animation: glide between cells, optional trail; off with Reduce Motion.
   ✅ Ports: listening ports per block, TCP tunnels, forwarding to the device's loopback,
   in-app browser.
