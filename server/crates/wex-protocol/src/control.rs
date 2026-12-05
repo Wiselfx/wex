@@ -46,6 +46,9 @@ pub enum Call {
     /// Reserves a file upload for paths typed into the block; see [`UploadResult`].
     #[serde(rename = "block.upload")]
     BlockUpload(BlockUpload),
+    /// Reserves a download of a file a block names; see [`DownloadResult`].
+    #[serde(rename = "block.download")]
+    BlockDownload(BlockDownload),
 }
 
 impl Call {
@@ -59,6 +62,7 @@ impl Call {
             Call::BlockAttach(_) => "block.attach",
             Call::BlockRename(_) => "block.rename",
             Call::BlockUpload(_) => "block.upload",
+            Call::BlockDownload(_) => "block.download",
         }
     }
 }
@@ -127,6 +131,16 @@ pub struct BlockUpload {
     pub name: String,
     /// Exact size in bytes.
     pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockDownload {
+    pub block: BlockId,
+    /// Absolute, `~/…`, `file://HOST/…`, or relative to the block's working directory.
+    pub path: String,
+    /// The `version` of a copy the client holds; when it still matches, no ticket is issued.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub if_none_match: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +263,26 @@ pub struct UploadResult {
     pub url: String,
     /// Absolute path of the file on the server once the PUT succeeds.
     pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadResult {
+    /// Absolute path of the file.
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    /// Modification time, Unix milliseconds.
+    pub modified_ms: u64,
+    /// Opaque; changes when the file does.
+    pub version: String,
+    /// `version` equals the request's `if_none_match`; `ticket` and `url` are absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_modified: bool,
+    /// One-time ticket: `GET url?ticket=<ticket>`. Valid 120 s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// Empty result object, for methods that return nothing.

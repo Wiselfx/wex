@@ -16,6 +16,10 @@ final class ServerSession {
     var shownBlock: BlockID?
     private var control: ControlClient?
     private let host: SavedHost
+    /// Files opened from terminals, in Caches (the system may clear it).
+    private let downloads = DownloadCache(
+        directory: URL.cachesDirectory.appending(path: "downloads", directoryHint: .isDirectory)
+    )
 
     init(host: SavedHost) {
         self.host = host
@@ -78,6 +82,28 @@ final class ServerSession {
         )
         try await Uploader(endpoint: endpoint).upload(file, to: reservation, progress: progress)
         return reservation.path
+    }
+
+    /// Downloads the file `path` names in block `id`, or reuses the cached copy while the
+    /// server reports it unchanged. Returns the local file.
+    func download(_ path: String, for id: BlockID) async throws -> URL {
+        let control = try requireControl()
+        let key = "\(endpoint.baseURL.absoluteString)|\(id)|\(path)"
+        let cached = downloads.entry(for: key)
+        let result = try await control.call(
+            .blockDownload(BlockDownload(block: id, path: path, ifNoneMatch: cached?.version)),
+            returning: DownloadResult.self
+        )
+        if result.notModified, let cached { return cached.file }
+        let file = try downloads.prepare(result.name, for: key)
+        do {
+            try await Downloader(endpoint: endpoint).download(result, to: file)
+            try downloads.commit(version: result.version, for: key)
+        } catch {
+            downloads.remove(key)
+            throw error
+        }
+        return file
     }
 
     func attach(_ id: BlockID, size: TerminalSize) async throws -> AttachResult {

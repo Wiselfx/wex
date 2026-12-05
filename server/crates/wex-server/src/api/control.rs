@@ -178,6 +178,30 @@ fn handle(
             },
             Err(e) => host_error(id, e),
         },
+        Call::BlockDownload(r) => match app.host.get(r.block) {
+            Ok(h) => {
+                use crate::download::DownloadError as E;
+                match app
+                    .downloads
+                    .reserve(&r.path, &h.info().pwd, r.if_none_match.as_deref())
+                {
+                    Ok(result) => Response::ok(id, &result),
+                    Err(e @ E::NotFound(_)) => {
+                        Response::err(id, ErrorCode::NotFound, e.to_string())
+                    }
+                    Err(e @ E::TooMany) => {
+                        Response::err(id, ErrorCode::LimitReached, e.to_string())
+                    }
+                    Err(e @ (E::NotAFile(_) | E::TooLarge(_))) => {
+                        Response::err(id, ErrorCode::BadRequest, e.to_string())
+                    }
+                    Err(e @ E::Unreadable(..)) => {
+                        Response::err(id, ErrorCode::Internal, e.to_string())
+                    }
+                }
+            }
+            Err(e) => host_error(id, e),
+        },
         Call::BlockAttach(r) => match app.host.get(r.block) {
             Ok(h) => {
                 if let Some(size) = r.size {

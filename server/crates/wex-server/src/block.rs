@@ -236,6 +236,12 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
         .name(name("blk"))
         .spawn(move || match Engine::new(&engine_cfg) {
             Ok(engine) => {
+                // From this thread, so it precedes every block.updated the actor emits. The
+                // host holds its block table until the block is listed, so a client that
+                // reacts with block.get finds it.
+                actor
+                    .events
+                    .emit(EventKind::BlockCreated { block: actor.id });
                 let _ = ready_tx.send(Ok(()));
                 actor.into_actor(engine).run(rx);
             }

@@ -93,6 +93,30 @@ struct EndToEndTests {
         await control.close()
     }
 
+    @Test func downloadsFetchTheNamedFile() async throws {
+        let server = try await TestServer()
+        let control = try ControlClient(endpoint: server.endpoint)
+        _ = try await control.connect(as: Software(name: "wex-tests", version: "0"))
+        let info = try await control.call(.blockCreate(BlockCreate(cols: 80, rows: 24)), returning: BlockInfo.self)
+        let source = FileManager.default.temporaryDirectory.appending(path: "wex-download-\(UInt32.random(in: 0...UInt32.max)).txt")
+        try Data("served".utf8).write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let reservation = try await control.call(
+            .blockDownload(BlockDownload(block: info.id, path: source.path)), returning: DownloadResult.self
+        )
+        #expect(reservation.size == 6)
+        let destination = source.deletingLastPathComponent().appending(path: "copy-\(source.lastPathComponent)")
+        defer { try? FileManager.default.removeItem(at: destination) }
+        try await Downloader(endpoint: server.endpoint).download(reservation, to: destination)
+        #expect(try Data(contentsOf: destination) == Data("served".utf8))
+        let same = try await control.call(
+            .blockDownload(BlockDownload(block: info.id, path: source.path, ifNoneMatch: reservation.version)),
+            returning: DownloadResult.self
+        )
+        #expect(same.notModified)
+        await control.close()
+    }
+
     @Test func serverErrorsSurfaceAsTypedErrors() async throws {
         let server = try await TestServer()
         let control = try ControlClient(endpoint: server.endpoint)

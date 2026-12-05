@@ -11,6 +11,7 @@ public enum ControlCall: Hashable, Sendable {
     case blockRename(BlockRename)
     /// Reserves a file upload; see ``UploadResult``.
     case blockUpload(BlockUpload)
+    case blockDownload(BlockDownload)
 
     public var method: String {
         switch self {
@@ -22,6 +23,7 @@ public enum ControlCall: Hashable, Sendable {
         case .blockAttach: "block.attach"
         case .blockRename: "block.rename"
         case .blockUpload: "block.upload"
+        case .blockDownload: "block.download"
         }
     }
 }

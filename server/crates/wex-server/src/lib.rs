@@ -5,6 +5,7 @@
 pub mod api;
 pub mod block;
 pub mod config;
+pub mod download;
 pub mod events;
 pub mod host;
 pub mod process;
@@ -26,6 +27,7 @@ use wex_protocol::{API_REVISION, CONTROL_PATH, DATA_PATH, SNAPSHOT_FORMAT};
 pub use config::Config;
 
 pub const UPLOAD_PATH: &str = "/api/upload";
+pub const DOWNLOAD_PATH: &str = "/api/download";
 
 /// Shared server state.
 pub struct App {
@@ -34,6 +36,7 @@ pub struct App {
     pub host: host::Host,
     pub tickets: tickets::Tickets,
     pub uploads: upload::Uploads,
+    pub downloads: download::Downloads,
     pub hostname: String,
     /// The address remote clients use (tailnet HTTPS), once known.
     pub url: std::sync::RwLock<Option<String>>,
@@ -46,6 +49,7 @@ impl App {
         Arc::new(Self {
             host: host::Host::new(config.clone(), events.clone()),
             uploads: upload::Uploads::new(config.uploads_dir.clone()),
+            downloads: Default::default(),
             config,
             events,
             tickets: tickets::Tickets::default(),
@@ -60,6 +64,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route(CONTROL_PATH, get(api::control::upgrade))
         .route(DATA_PATH, get(api::data::upgrade))
         .route(UPLOAD_PATH, put(upload::put))
+        .route(DOWNLOAD_PATH, get(download::get))
         .route("/api/health", get(health))
         .with_state(app)
 }

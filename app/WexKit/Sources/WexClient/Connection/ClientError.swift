@@ -11,6 +11,7 @@ public enum ClientError: Error, Equatable, Sendable {
     case protocolViolation(String)
     /// The server refused an upload's bytes (HTTP status).
     case uploadFailed(Int)
+    case downloadFailed(Int)
 }
 
 extension ClientError: LocalizedError {
@@ -21,6 +22,7 @@ extension ClientError: LocalizedError {
         case let .disconnected(reason): "Connection failed: \(reason)"
         case let .protocolViolation(detail): "Protocol error: \(detail)"
         case let .uploadFailed(status): "Upload refused (HTTP \(status))."
+        case let .downloadFailed(status): "Download refused (HTTP \(status))."
 
         }
     }

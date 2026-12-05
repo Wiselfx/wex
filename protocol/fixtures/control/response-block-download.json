@@ -1,0 +1,12 @@
+{
+  "id": 11,
+  "result": {
+    "modified_ms": 1764950400000,
+    "name": "main.rs",
+    "path": "/home/user/project/src/main.rs",
+    "size": 2048,
+    "ticket": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    "url": "/api/download",
+    "version": "2048-1764950400000"
+  }
+}

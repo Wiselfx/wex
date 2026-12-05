@@ -1,4 +1,5 @@
 import Ghostty
+import QuickLook
 import SwiftUI
 import WexProtocol
 
@@ -45,8 +46,10 @@ struct TerminalPage: View {
                     VStack {
                         banner
                         if !session.inserting.isEmpty { UploadBanner(attachments: session.inserting) }
+                        if let name = session.downloading { DownloadBanner(name: name) }
                     }
                     .animation(.snappy, value: session.inserting.isEmpty)
+                    .animation(.snappy, value: session.downloading)
                 }
             if session.isComposing {
                 ComposerBar(session: session)
@@ -89,6 +92,11 @@ struct TerminalPage: View {
         } message: {
             Text(session.uploadError ?? "")
         }
+        .alert("Download Failed", isPresented: hasDownloadError) {
+        } message: {
+            Text(session.downloadError ?? "")
+        }
+        .quickLookPreview($session.preview)
         .onAppear {
             server.shownBlock = block.id
             session.onSwitchBlock = { [session] request in onSwitch(request, session.hasKeyboard?() ?? false) }
@@ -105,6 +113,10 @@ struct TerminalPage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { session.resume() }
         }
+    }
+
+    private var hasDownloadError: Binding<Bool> {
+        Binding { session.downloadError != nil } set: { if !$0 { session.downloadError = nil } }
     }
 
     private var hasUploadError: Binding<Bool> {

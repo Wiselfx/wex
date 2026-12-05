@@ -1,0 +1,11 @@
+{
+  "id": 12,
+  "result": {
+    "modified_ms": 1764950400000,
+    "name": "main.rs",
+    "not_modified": true,
+    "path": "/home/user/project/src/main.rs",
+    "size": 2048,
+    "version": "2048-1764950400000"
+  }
+}

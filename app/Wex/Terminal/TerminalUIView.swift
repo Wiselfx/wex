@@ -51,6 +51,8 @@ final class TerminalUIView: UIView {
     var onFontSize: ((CGFloat) -> Void)?
     /// An image pasted without text.
     var onPasteImage: ((UIImage) -> Void)?
+    /// Quick Look on a file link: the path or `file://` URL as written.
+    var onOpenFile: ((String) -> Void)?
     /// ⌘⇧P, ⌘K.
     var onShowPalette: (() -> Void)?
     /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.

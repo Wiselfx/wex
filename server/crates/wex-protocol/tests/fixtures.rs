@@ -213,6 +213,49 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             ))),
         ),
         (
+            "request-block-download",
+            v(&Request {
+                id: 11,
+                call: Call::BlockDownload(BlockDownload {
+                    block: block(),
+                    path: "src/main.rs".into(),
+                    if_none_match: None,
+                }),
+            }),
+        ),
+        (
+            "response-block-download",
+            v(&ServerMessage::Response(Response::ok(
+                11,
+                &DownloadResult {
+                    path: "/home/user/project/src/main.rs".into(),
+                    name: "main.rs".into(),
+                    size: 2048,
+                    modified_ms: 1764950400000,
+                    version: "2048-1764950400000".into(),
+                    not_modified: false,
+                    ticket: Some("0f1e2d3c4b5a69788796a5b4c3d2e1f0".into()),
+                    url: Some("/api/download".into()),
+                },
+            ))),
+        ),
+        (
+            "response-block-download-not-modified",
+            v(&ServerMessage::Response(Response::ok(
+                12,
+                &DownloadResult {
+                    path: "/home/user/project/src/main.rs".into(),
+                    name: "main.rs".into(),
+                    size: 2048,
+                    modified_ms: 1764950400000,
+                    version: "2048-1764950400000".into(),
+                    not_modified: true,
+                    ticket: None,
+                    url: None,
+                },
+            ))),
+        ),
+        (
             "event-block-updated",
             v(&ServerMessage::Event(Event {
                 seq: 19,

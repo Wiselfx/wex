@@ -26,6 +26,13 @@ final class TerminalSession {
     var uploadError: String?
     /// A picker to show for inserting files into the terminal.
     var insertSource: AttachmentSource?
+    /// The name of a file being downloaded for Quick Look.
+    private(set) var downloading: String?
+    /// A downloaded file to show in Quick Look.
+    var preview: URL?
+    /// The last download failure, for an alert.
+    var downloadError: String?
+    @ObservationIgnored private var download: Task<Void, Never>?
     /// Called when frames change the mirror, so the view can wake its display link.
     @ObservationIgnored var onActivity: (() -> Void)?
     /// Gives the terminal keyboard focus (set by the view).
@@ -55,6 +62,25 @@ final class TerminalSession {
         }
         link.onStateChange = { [weak self] in self?.state = $0 }
         link.onChanges = { [weak self] _ in self?.onActivity?() }
+    }
+
+    /// Downloads the file a link names (relative paths: the block's working directory) and
+    /// shows it in Quick Look. A newer request replaces a running one.
+    func openFile(_ path: String) {
+        download?.cancel()
+        downloading = (path as NSString).lastPathComponent
+        download = Task { [server, block] in
+            defer { if !Task.isCancelled { downloading = nil } }
+            do {
+                let file = try await server.download(path, for: block)
+                guard !Task.isCancelled else { return }
+                preview = file
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled else { return }
+                downloadError = error.localizedDescription
+            }
+        }
     }
 
     /// The view's grid changed: attach on first layout (at that size), resize afterwards.

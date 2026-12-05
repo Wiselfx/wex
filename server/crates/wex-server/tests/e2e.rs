@@ -318,6 +318,87 @@ async fn uploads_land_whole_at_the_returned_path() {
     assert_eq!(r.unwrap_err()["code"], "bad_request");
 }
 
+/// Plain HTTP/1.1 GET; returns the status code and body.
+async fn http_get(addr: SocketAddr, target: &str) -> (u16, Vec<u8>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut tcp = TcpStream::connect(addr).await.unwrap();
+    let head = format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    let _ = tcp.read_to_end(&mut response).await;
+    let split = response
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(response.len(), |i| i + 4);
+    let status = String::from_utf8_lossy(&response[..split])
+        .split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    (status, response[split..].to_vec())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloads_resolve_against_the_block_directory() {
+    let (addr, _app) = start_server().await;
+    let dir = std::env::temp_dir().join(format!("wex-e2e-down-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let info = c
+        .call(
+            "block.create",
+            json!({"cols": 80, "rows": 24, "cwd": dir.to_str().unwrap()}),
+        )
+        .await
+        .unwrap();
+    let block = info["id"].as_str().unwrap().to_owned();
+
+    let r = c
+        .call(
+            "block.download",
+            json!({"block": block, "path": "src/main.rs"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["name"], "main.rs");
+    assert_eq!(r["size"], 13);
+    let target = format!(
+        "{}?ticket={}",
+        r["url"].as_str().unwrap(),
+        r["ticket"].as_str().unwrap()
+    );
+    assert_eq!(
+        http_get(addr, &target).await,
+        (200, b"fn main() {}\n".to_vec())
+    );
+    assert_eq!(http_get(addr, &target).await.0, 403);
+
+    let same = c
+        .call(
+            "block.download",
+            json!({"block": block, "path": "src/main.rs", "if_none_match": r["version"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(same["not_modified"], true);
+    assert!(same.get("ticket").is_none());
+
+    let missing = c
+        .call(
+            "block.download",
+            json!({"block": block, "path": "nope.txt"}),
+        )
+        .await;
+    assert_eq!(missing.unwrap_err()["code"], "not_found");
+    let folder = c
+        .call("block.download", json!({"block": block, "path": "src"}))
+        .await;
+    assert_eq!(folder.unwrap_err()["code"], "bad_request");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn attach_with_size_snapshots_at_that_size() {
     let (addr, _app) = start_server().await;

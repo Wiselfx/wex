@@ -19,6 +19,7 @@ struct ControlFixtureTests {
             ("request-block-attach", .init(id: 4, call: .blockAttach(BlockAttach(block: block, size: TerminalSize(cols: 46, rows: 30, cellWidthPx: 17, cellHeightPx: 36))))),
             ("request-block-rename", .init(id: 9, call: .blockRename(BlockRename(block: block, name: "build")))),
             ("request-block-upload", .init(id: 10, call: .blockUpload(BlockUpload(block: block, name: "shot.png", size: 48213)))),
+            ("request-block-download", .init(id: 11, call: .blockDownload(BlockDownload(block: block, path: "src/main.rs")))),
         ]
         for (name, request) in cases {
             let expected = try Fixtures.canonicalJSON(try Fixtures.data("control/\(name).json"))
@@ -50,6 +51,22 @@ struct ControlFixtureTests {
         #expect(upload.url == "/api/upload")
         #expect(upload.ticket == "9a1b2c3d4e5f60718293a4b5c6d7e8f9")
         #expect(upload.path.hasSuffix("/shot.png"))
+    }
+
+    @Test func downloadResponses() throws {
+        guard case .response(11, .success(let raw)) = try ServerMessage.parse(try Fixtures.data("control/response-block-download.json")) else {
+            Issue.record("not a successful response")
+            return
+        }
+        let download = try ServerMessage.decodeResult(DownloadResult.self, from: raw)
+        #expect(download.name == "main.rs" && download.size == 2048 && download.modifiedMS == 1764950400000)
+        #expect(download.ticket != nil && download.url == "/api/download" && !download.notModified)
+        guard case .response(12, .success(let same)) = try ServerMessage.parse(try Fixtures.data("control/response-block-download-not-modified.json")) else {
+            Issue.record("not a successful response")
+            return
+        }
+        let current = try ServerMessage.decodeResult(DownloadResult.self, from: same)
+        #expect(current.notModified && current.ticket == nil)
     }
 
     @Test func blockResponses() throws {

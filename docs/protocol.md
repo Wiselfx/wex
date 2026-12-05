@@ -29,6 +29,7 @@ snapshot format.
 | `block.close` | `block` | `{}` |
 | `block.rename` | `block`, `name` (empty: none; control characters removed, 100 max) | `{}` |
 | `block.upload` | `block`, `name`, `size` (exact bytes, 1 GiB max) | `ticket`, `url`, `path` |
+| `block.download` | `block`, `path`, `if_none_match?` | `path`, `name`, `size`, `modified_ms`, `version`, `not_modified?`, `ticket?`, `url?` |
 | `block.attach` | `block`, `size?{cols, rows, cell_width_px, cell_height_px}` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
 
 `size` in `block.attach`: the server resizes the block before taking the snapshot, so the
@@ -63,6 +64,15 @@ used ticket. The file is written beside `path` and renamed into place when compl
 0600, folders 0700) and are removed after 7 days. Only the last component of `name` is used.
 The client types the paths (shell-quoted) into the terminal or adds them to its composer
 draft. At most 32 reservations wait at once (`limit_reached`).
+
+Downloads. `block.download` names a file as a terminal shows it: absolute, `~/…`,
+`file://HOST/…` (percent-decoded; HOST ignored), or relative to the block's working
+directory (OSC 7). Regular files up to 1 GiB. The result describes the resolved file;
+`GET url?ticket=…` within 120 s returns its bytes (200; 403 for an unknown or used ticket).
+`version` changes with the file; a request whose `if_none_match` equals it gets
+`not_modified: true` and no ticket, so a cached copy is reused. Errors: `not_found`;
+`bad_request` for a directory or a file over the limit; `limit_reached` past 32 waiting
+tickets. Any file the server user can read is served: clients can already run commands.
 
 Error codes: `bad_request`, `not_found`, `unsupported_revision`, `limit_reached`, `internal`.
 

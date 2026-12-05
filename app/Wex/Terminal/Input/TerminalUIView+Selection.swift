@@ -7,7 +7,8 @@ import UIKit
 /// moves that end. The system loupe magnifies the text under the finger while dragging.
 /// The edit menu offers Copy and Paste (⌘C and ⌘V on a hardware keyboard reach the same
 /// actions); a copy flashes the copied cells. A tap on a link (OSC 8 hyperlink, or a URL in
-/// the text) offers Open and Copy. The selection lives in the mirrored terminal, which keeps
+/// the text) offers Open and Copy; on a file (`file://` hyperlink, or a path in the text),
+/// Quick Look and Copy Path. The selection lives in the mirrored terminal, which keeps
 /// it on its text as output scrolls.
 extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
     @objc func selectText(_ gesture: UILongPressGestureRecognizer) {
@@ -78,8 +79,8 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             return
         }
         let location = gesture.location(in: self)
-        if let url = link(at: location) {
-            editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: url as NSURL, sourcePoint: location))
+        if let link = link(at: location) {
+            editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: LinkBox(link), sourcePoint: location))
             return
         }
         if preferences.opensKeyboardOnTap { becomeFirstResponder() }
@@ -93,13 +94,21 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         showSelectionMenu()
     }
 
-    /// The link under `point`: the program's hyperlink, else a URL written in the row.
-    func link(at point: CGPoint) -> URL? {
+    /// The link under `point`: the program's hyperlink, else a URL or path written in the row.
+    func link(at point: CGPoint) -> TerminalLink? {
         guard let terminal = mirror?.terminal else { return nil }
         let cell = cell(at: point)
-        let text = terminal.hyperlink(at: cell)
-            ?? rows.first { $0.y == cell.row }.flatMap { LinkFinder.link(in: $0, at: cell.column)?.url }
-        return text.flatMap { URL(string: $0) }
+        if let text = terminal.hyperlink(at: cell) {
+            if text.lowercased().hasPrefix("file://") { return .file(text) }
+            return URL(string: text).map(TerminalLink.web)
+        }
+        guard let found = rows.first(where: { $0.y == cell.row }).flatMap({ LinkFinder.link(in: $0, at: cell.column) }) else {
+            return nil
+        }
+        switch found.kind {
+        case .path: return .file(found.url)
+        case .url: return found.url.lowercased().hasPrefix("file://") ? .file(found.url) : URL(string: found.url).map(TerminalLink.web)
+        }
     }
 
     /// Shows the edit menu above the start of the selection.
@@ -118,7 +127,8 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         menuFor configuration: UIEditMenuConfiguration,
         suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
-        if let url = configuration.identifier as? URL {
+        switch (configuration.identifier as? LinkBox)?.link {
+        case let .web(url):
             return UIMenu(title: url.absoluteString, children: [
                 UIAction(title: String(localized: "Open Link"), image: UIImage(systemName: "safari")) { _ in
                     UIApplication.shared.open(url)
@@ -127,6 +137,17 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
                     UIPasteboard.general.url = url
                 },
             ])
+        case let .file(path):
+            return UIMenu(title: path, children: [
+                UIAction(title: String(localized: "Quick Look"), image: UIImage(systemName: "eye")) { [weak self] _ in
+                    self?.onOpenFile?(path)
+                },
+                UIAction(title: String(localized: "Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.string = path
+                },
+            ])
+        case nil:
+            break
         }
         var actions: [UIAction] = []
         if mirror?.terminal?.hasSelection == true {

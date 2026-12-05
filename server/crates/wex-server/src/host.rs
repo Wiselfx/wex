@@ -13,7 +13,7 @@ use std::{
 };
 
 use wex_protocol::{
-    control::{BlockCreate, BlockInfo, EventKind},
+    control::{BlockCreate, BlockInfo},
     ids::BlockId,
 };
 use wex_term::EngineConfig;
@@ -85,8 +85,8 @@ impl Host {
         )?;
         let info = handle.info();
         blocks.insert(id, handle);
+        // block::spawn emitted block.created.
         drop(blocks);
-        self.events.emit(EventKind::BlockCreated { block: id });
         Ok(info)
     }
 

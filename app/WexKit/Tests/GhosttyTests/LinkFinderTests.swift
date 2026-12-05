@@ -43,4 +43,22 @@ struct LinkFinderTests {
         #expect(terminal.hyperlink(at: CellPoint(column: 1, row: 0)) == "https://wex.dev")
         #expect(terminal.hyperlink(at: CellPoint(column: 5, row: 0)) == nil)
     }
+
+    @Test func findsPathsOutsideURLs() {
+        let links = LinkFinder.links(in: row("edit src/main.rs:12:5 and /etc/hosts, see https://a.io/x/y.md"))
+        #expect(links.map(\.url) == ["src/main.rs", "/etc/hosts", "https://a.io/x/y.md"])
+        #expect(links.map(\.kind) == [.path, .path, .url])
+        #expect(links[0].columns == 5...20)
+    }
+
+    @Test func pathsNeedAShape() {
+        #expect(LinkFinder.path(in: "~/notes.txt") == "~/notes.txt")
+        #expect(LinkFinder.path(in: "./run") == "./run")
+        #expect(LinkFinder.path(in: "a/b.swift:3") == "a/b.swift")
+        #expect(LinkFinder.path(in: "and/or") == nil)
+        #expect(LinkFinder.path(in: "1/2.5") == nil)
+        #expect(LinkFinder.path(in: "/") == nil)
+        #expect(LinkFinder.path(in: "readme.md") == nil)
+        #expect(LinkFinder.path(in: "//x") == nil)
+    }
 }
