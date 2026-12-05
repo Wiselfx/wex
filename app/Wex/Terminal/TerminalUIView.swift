@@ -501,8 +501,11 @@ final class TerminalUIView: UIView {
 
     @objc private func previousPrompt() { jumpToPrompt(-1) }
     @objc private func nextPrompt() { jumpToPrompt(1) }
-    @objc private func pageUp() { scrollHistory(byRows: -max(rows - 1, 1)) }
-    @objc private func pageDown() { scrollHistory(byRows: max(rows - 1, 1)) }
+    @objc private func pageUp() { scrollHistory(byRows: -pageRows) }
+    @objc private func pageDown() { scrollHistory(byRows: pageRows) }
+
+    /// A page keeps one row of overlap.
+    private var pageRows: Int { max(Int(lastGrid?.rows ?? 2) - 1, 1) }
     @objc private func scrollToTop() { scrollHistory(toRow: 0) }
     @objc private func scrollToBottom() { scrollHistory(toRow: .max) }
 
