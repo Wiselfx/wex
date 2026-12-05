@@ -74,7 +74,7 @@ final class TerminalUIView: UIView {
     private(set) var gridOrigin: CGPoint = .zero
     private lazy var renderer = TerminalRenderer(font: font)
     private var renderState: RenderState?
-    private weak var boundTerminal: Terminal?
+    private(set) weak var boundTerminal: Terminal?
     private(set) var rows: [RenderRow] = []
     private var colors: RenderColors?
     private var cursor: RenderCursor?
@@ -104,6 +104,10 @@ final class TerminalUIView: UIView {
     var handleDrag: SelectionHandleDrag?
     var loupe: UITextLoupeSession?
     lazy var editMenu = UIEditMenuInteraction(delegate: self)
+    /// The system find navigator over history (⌘F).
+    lazy var finder = UIFindInteraction(sessionDelegate: self)
+    /// The search behind the find navigator, for ``boundTerminal``.
+    var terminalSearch: TerminalSearch?
 
     // Keyboard state (see TerminalUIView+Keyboard.swift).
     var composition = Composition()
@@ -139,6 +143,7 @@ final class TerminalUIView: UIView {
         }
         pinch.delegate = self
         addInteraction(editMenu)
+        addInteraction(finder)
         // Two fingers pinch the font size; only one finger scrolls.
         scrollSurface.panGestureRecognizer.maximumNumberOfTouches = 1
         scrollSurface.onScroll = { [weak self] in self?.wake() }
@@ -492,6 +497,7 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: [.command, .shift], attributes: .hidden),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "p", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Reopen Closed Terminal"), action: #selector(reopenClosed), input: "t", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: String(localized: "Find…"), action: #selector(find(_:)), input: "f", modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "k", modifierFlags: .command, attributes: .hidden),
             UIKeyCommand(title: String(localized: "Jump to Previous Prompt"), action: #selector(previousPrompt), input: UIKeyCommand.inputUpArrow, modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Jump to Next Prompt"), action: #selector(nextPrompt), input: UIKeyCommand.inputDownArrow, modifierFlags: .command),
@@ -517,6 +523,7 @@ final class TerminalUIView: UIView {
         case .pageDown: pageDown()
         case .top: scrollToTop()
         case .bottom: scrollToBottom()
+        case .find: showFind()
         }
     }
 
@@ -630,6 +637,7 @@ final class TerminalUIView: UIView {
         switch action {
         case #selector(copy(_:)): mirror?.terminal?.hasSelection ?? false
         case #selector(paste(_:)): UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages
+        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)): boundTerminal != nil
         default: false
         }
     }
@@ -640,6 +648,18 @@ final class TerminalUIView: UIView {
 
     override func paste(_ sender: Any?) {
         pasteClipboard()
+    }
+
+    override func find(_ sender: Any?) {
+        showFind()
+    }
+
+    override func findNext(_ sender: Any?) {
+        finder.findNext()
+    }
+
+    override func findPrevious(_ sender: Any?) {
+        finder.findPrevious()
     }
 
     /// The cursor's cell, in points.

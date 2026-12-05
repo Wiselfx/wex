@@ -6,4 +6,6 @@ enum TerminalAction {
     case pageDown
     case top
     case bottom
+    /// The find navigator.
+    case find
 }

@@ -15,6 +15,8 @@ struct TerminalScreen: View {
     /// The shown page's session.
     @State private var session: TerminalSession?
     @State private var showsPalette = false
+    /// Chosen in the palette; runs when its sheet has gone.
+    @State private var pendingCommand: PaletteCommand?
     @State private var showsSettings = false
     @State private var isRenaming = false
     @State private var newName = ""
@@ -66,9 +68,11 @@ struct TerminalScreen: View {
             Button("Rename…", systemImage: "pencil", action: startRename)
             Button("Close Terminal", systemImage: "xmark", role: .destructive) { Task { await close() } }
         }
-        .sheet(isPresented: $showsPalette) {
+        .sheet(isPresented: $showsPalette, onDismiss: runPendingCommand) {
             CommandPalette(blocks: server.blocks, current: blockID, commands: commands) { id in
                 show(id, keepingKeyboard: session?.hasKeyboard?() ?? false)
+            } chose: { command in
+                pendingCommand = command
             }
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
@@ -122,6 +126,9 @@ struct TerminalScreen: View {
                 session?.isComposing = false
                 session?.showKeyboard?()
             },
+            PaletteCommand(id: "find", title: String(localized: "Find…"), symbol: "magnifyingglass", shortcut: "⌘F", keywords: ["search", "history", "scrollback", "grep"]) {
+                session?.perform?(.find)
+            },
             PaletteCommand(id: "prompt.previous", title: String(localized: "Jump to Previous Prompt"), symbol: "chevron.up", shortcut: "⌘↑", keywords: ["scroll", "command", "history"]) {
                 session?.perform?(.previousPrompt)
             },
@@ -170,6 +177,12 @@ struct TerminalScreen: View {
     }
 
     // MARK: Actions
+
+    private func runPendingCommand() {
+        let command = pendingCommand
+        pendingCommand = nil
+        command?.run()
+    }
 
     private func switchBlock(_ request: BlockSwitch, keepingKeyboard: Bool) {
         let ids = server.blocks.map(\.id)

@@ -73,6 +73,11 @@ struct TerminalPage: View {
                         Button("Insert Photo…", systemImage: "photo") { session.insertSource = .photos }
                         Button("Insert File…", systemImage: "doc") { session.insertSource = .files }
                     }
+                    .menuActionDismissBehavior(.enabled)
+                    Section {
+                        Button("Find…", systemImage: "magnifyingglass") { session.perform?(.find) }
+                    }
+                    .menuActionDismissBehavior(.enabled)
                     Section {
                         Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
                         Button("Next Prompt", systemImage: "chevron.down") { session.perform?(.nextPrompt) }

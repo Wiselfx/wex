@@ -4,12 +4,15 @@ import WexClient
 import WexProtocol
 
 /// Search over the server's terminals and the terminal's commands. With no query: recent
-/// commands, terminals, all commands. Return runs the first result.
+/// commands, terminals, all commands. Return runs the first result. A chosen command goes
+/// to `choose` as the palette dismisses; the presenter runs it once the sheet is gone, so a
+/// command may present UI of its own.
 struct CommandPalette: View {
     let blocks: [BlockInfo]
     let current: BlockID
     let commands: [PaletteCommand]
     let showBlock: (BlockID) -> Void
+    let chose: (PaletteCommand) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var path: [PaletteCommand.Page] = []
@@ -147,8 +150,8 @@ struct CommandPalette: View {
             if let page = command.page {
                 path.append(page)
             } else {
+                chose(command)
                 dismiss()
-                command.run()
             }
         }
     }

@@ -20,7 +20,8 @@ Phases. ✅ done, ⏳ open.
   padding; cursor blink (device verification ⏳). ✅ Settings: font (bundled JetBrains Mono,
   Nerd Font symbols), themes with Ghostty import, cursor, scrolling, keyboard. ✅ Composer,
   sticky modifiers, arrow joystick, selection handles and loupe, links (OSC 8 and detected),
-  bell. ⏳ Find, touch mouse reporting, proxy rebuild after resume.
+  bell. ✅ Find over screen and history (libghostty search, system find navigator, ⌘F).
+  ⏳ Touch mouse reporting, proxy rebuild after resume.
 - **P3.5, activity.** ✅ Program status (OSC 7501), progress, notifications, foreground
   process; block list with program marks and status; local notifications; rename; block
   switching (title menu, two-finger swipe, keys). ✅ Shell integration for zsh, bash and fish;
