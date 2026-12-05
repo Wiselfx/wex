@@ -73,5 +73,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.wiselfx.wex
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
-        # No app icon yet; the catalog holds program marks only.
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        # Drawn by scripts/icon/draw.py (light, dark, tinted).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
