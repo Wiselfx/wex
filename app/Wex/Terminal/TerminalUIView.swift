@@ -22,7 +22,19 @@ final class TerminalUIView: UIView {
     /// Shown above the software keyboard (and at the bottom with a hardware keyboard).
     var keyBar: UIView?
 
-    let font = TerminalFont(size: 13)
+    /// Set by the settings and by pinching; a new font re-lays out the grid.
+    var font = TerminalFont(family: .jetBrainsMono, size: 13) {
+        didSet {
+            guard font != oldValue else { return }
+            renderer?.font = font
+            smoothScroll.forget()
+            setNeedsLayout()
+            render()
+        }
+    }
+    /// A pinch ended at this font size.
+    var onFontSize: ((CGFloat) -> Void)?
+    private var pinchStartSize: CGFloat?
     /// Space kept around the grid, in points. Leftover width is split evenly.
     static let padding = UIEdgeInsets(top: 2, left: 4, bottom: 0, right: 4)
     /// Top-left corner of the grid, in points.
@@ -30,7 +42,7 @@ final class TerminalUIView: UIView {
     private lazy var renderer = TerminalRenderer(font: font)
     private var renderState: RenderState?
     private weak var boundTerminal: Terminal?
-    private var rows: [RenderRow] = []
+    private(set) var rows: [RenderRow] = []
     private var colors: RenderColors?
     private var cursor: RenderCursor?
     private var holdPolicy = RenderHoldPolicy()
@@ -41,6 +53,8 @@ final class TerminalUIView: UIView {
     private var placement = SmoothScroll.Placement(top: 0, shift: 0, edge: nil)
     /// The viewport top this view last set; any other value means something else moved it.
     private var requestedTop: Int?
+    /// See ``anchor(for:)``.
+    private var anchorOffset: CGFloat = 0
     private lazy var mouseEncoder = try? MouseEncoder()
     /// Frames in a row with nothing to draw; the display link sleeps after a few.
     private var idleTicks = 0
@@ -52,6 +66,10 @@ final class TerminalUIView: UIView {
 
     // Selection state (see TerminalUIView+Selection.swift).
     var selectionAnchor: SelectionBounds?
+    let startHandle = SelectionHandle(edge: .start)
+    let endHandle = SelectionHandle(edge: .end)
+    var handleDrag: SelectionHandleDrag?
+    var loupe: UITextLoupeSession?
     lazy var editMenu = UIEditMenuInteraction(delegate: self)
 
     // Keyboard state (see TerminalUIView+Keyboard.swift).
@@ -72,9 +90,16 @@ final class TerminalUIView: UIView {
         }
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(selectText(_:))))
+        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
         addInteraction(editMenu)
+        // Two fingers pinch the font size; only one finger scrolls.
+        scrollSurface.panGestureRecognizer.maximumNumberOfTouches = 1
         scrollSurface.onScroll = { [weak self] in self?.wake() }
         addSubview(scrollSurface)
+        for handle in [startHandle, endHandle] {
+            handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragHandle(_:))))
+            addSubview(handle)
+        }
         compositionLabel.isHidden = true
         addSubview(compositionLabel)
         isAccessibilityElement = true
@@ -153,8 +178,9 @@ final class TerminalUIView: UIView {
         wake()
     }
 
-    /// Drawing shift in points (smooth scrolling), for converting touches to cells.
-    var rowShift: CGFloat { CGFloat(placement.shift) * font.cellHeight }
+    /// Upward drawing shift in points (smooth scrolling, cursor anchoring), for converting
+    /// touches to cells.
+    var rowShift: CGFloat { CGFloat(placement.shift) * font.cellHeight + anchorOffset }
 
     /// The grid size last reported, if laid out.
     var grid: TerminalSize? { lastGrid }
@@ -222,12 +248,37 @@ final class TerminalUIView: UIView {
     private func render() {
         guard var cursor, let colors, let metalLayer, let renderer else { return }
         if cursor.blinking, !cursorBlinkOn { cursor.visible = false }
+        anchorOffset = anchor(for: cursor)
         let columns = rows.first?.cells.count ?? 0
         let drawn = smoothScroll.rows(rows, placement: placement)
         // Whole device pixels: glyphs sample the atlas 1:1.
         let scale = traitCollection.displayScale
-        let shift = SIMD2(Float((gridOrigin.x * scale).rounded()), Float(((gridOrigin.y - rowShift) * scale).rounded()))
-        renderer.draw(FrameLayout(rows: drawn, columns: columns, colors: colors, cursor: cursor), in: metalLayer, shift: shift)
+        let originX = Float((gridOrigin.x * scale).rounded())
+        let originY = Float(((gridOrigin.y - rowShift) * scale).rounded())
+        let cellWidth = Float((font.cellWidth * scale).rounded())
+        let cellHeight = Float((font.cellHeight * scale).rounded())
+        let margins = Margins(
+            left: originX,
+            top: max(originY, 0),
+            right: max(Float(metalLayer.drawableSize.width) - originX - Float(columns) * cellWidth, 0),
+            bottom: max(Float(metalLayer.drawableSize.height) - originY - Float(rows.count) * cellHeight, 0),
+            extendsVertically: boundTerminal?.isAlternateScreen ?? false
+        )
+        renderer.draw(
+            FrameLayout(rows: drawn, columns: columns, colors: colors, cursor: cursor),
+            in: metalLayer, shift: SIMD2(originX, originY), margins: margins
+        )
+        updateSelectionHandles()
+    }
+
+    /// While the terminal has more rows than fit (the view just shrank, the server has not
+    /// resized yet), draws its bottom instead of its top if that is where the cursor is, so
+    /// the line being typed stays in view.
+    private func anchor(for cursor: RenderCursor) -> CGFloat {
+        let overflow = gridOrigin.y + CGFloat(rows.count) * font.cellHeight - bounds.height
+        guard overflow > 0, let y = cursor.y else { return 0 }
+        let cursorBottom = gridOrigin.y + CGFloat(y + 1) * font.cellHeight
+        return cursorBottom > bounds.height ? overflow : 0
     }
 
     /// The cursor moved or changed: show it, then blink if the program asked for it.
@@ -299,6 +350,61 @@ final class TerminalUIView: UIView {
             geometry: geometry, encoder: mouseEncoder
         )
         if let bytes, !bytes.isEmpty { onInput?(bytes) }
+    }
+
+    /// The terminal's own gestures (tap, long press) leave touches on a selection handle to
+    /// the handle.
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        if gesture.view === self, !(gesture is UIPinchGestureRecognizer) {
+            let point = gesture.location(in: self)
+            if [startHandle, endHandle].contains(where: { !$0.isHidden && $0.frame.contains(point) }) { return false }
+        }
+        return super.gestureRecognizerShouldBegin(gesture)
+    }
+
+    // MARK: Font size
+
+    /// Pinching scales the font live, in whole points; the size is kept when the pinch ends.
+    @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            pinchStartSize = font.size
+        case .changed:
+            guard let start = pinchStartSize else { return }
+            setFontSize((start * gesture.scale).rounded())
+        case .ended:
+            pinchStartSize = nil
+            onFontSize?(font.size)
+        default:
+            pinchStartSize = nil
+        }
+    }
+
+    private func setFontSize(_ size: CGFloat) {
+        let size = min(max(size, TerminalFont.sizes.lowerBound), TerminalFont.sizes.upperBound)
+        guard size != font.size else { return }
+        font = TerminalFont(family: font.family, size: size)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        [
+            UIKeyCommand(title: String(localized: "Increase Font Size"), action: #selector(increaseFontSize), input: "+", modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Increase Font Size"), action: #selector(increaseFontSize), input: "=", modifierFlags: .command, attributes: .hidden),
+            UIKeyCommand(title: String(localized: "Decrease Font Size"), action: #selector(decreaseFontSize), input: "-", modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Reset Font Size"), action: #selector(resetFontSize), input: "0", modifierFlags: .command),
+        ]
+    }
+
+    @objc private func increaseFontSize() { changeFontSize(to: font.size + 1) }
+    @objc private func decreaseFontSize() { changeFontSize(to: font.size - 1) }
+    @objc private func resetFontSize() { changeFontSize(to: Self.defaultFontSize) }
+
+    static let defaultFontSize: CGFloat = 13
+
+    private func changeFontSize(to size: CGFloat) {
+        setFontSize(size)
+        onFontSize?(font.size)
     }
 
     // MARK: Input

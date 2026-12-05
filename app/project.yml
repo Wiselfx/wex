@@ -48,6 +48,13 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # Without this, Core Animation (and our display link) is capped at 60 Hz on ProMotion.
         CADisableMinimumFrameDurationOnPhone: true
+        # Wex/Resources/Fonts. Licenses alongside.
+        UIAppFonts:
+          - JetBrainsMono-Regular.ttf
+          - JetBrainsMono-Bold.ttf
+          - JetBrainsMono-Italic.ttf
+          - JetBrainsMono-BoldItalic.ttf
+          - SymbolsNerdFontMono-Regular.ttf
         NSLocalNetworkUsageDescription: Wex connects to your Wex server on your network or tailnet.
         # Servers are reached over the tailnet (tailscale serve gives HTTPS) or plain ws:// on a
         # private network while developing.

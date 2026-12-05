@@ -4,6 +4,7 @@ import WexProtocol
 struct TerminalScreen: View {
     @State private var session: TerminalSession
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(TerminalSettings.self) private var settings
     private let block: BlockInfo
 
     init(server: ServerSession, block: BlockInfo) {
@@ -13,7 +14,7 @@ struct TerminalScreen: View {
 
     var body: some View {
         // The terminal tracks the keyboard itself (keyboard layout guide).
-        TerminalView(session: session)
+        TerminalView(session: session, settings: settings)
             .ignoresSafeArea(.keyboard)
             .ignoresSafeArea(.container, edges: .bottom)
             .overlay(alignment: .top) { banner }

@@ -1,15 +1,18 @@
 import Ghostty
 import SwiftUI
 
-/// Keys the software keyboard lacks, and a key to hide the keyboard. Shown as the
-/// keyboard's accessory.
+/// Keys the software keyboard lacks, shown as the keyboard's accessory: Escape, Tab,
+/// sticky modifiers, common symbols, an arrow joystick, and a key to hide the keyboard.
 struct KeyBar: View {
-    @Bindable var session: TerminalSession
+    let session: TerminalSession
     let hideKeyboard: () -> Void
+    @State private var presses = 0
 
     var body: some View {
         HStack(spacing: 0) {
             keys
+            ArrowJoystick { press(KeyPress(key: $0)) }
+                .padding(.horizontal, 6)
             Divider()
                 .padding(.vertical, 10)
             Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down", action: hideKeyboard)
@@ -18,50 +21,83 @@ struct KeyBar: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .padding(.horizontal, 4)
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: presses)
     }
 
     private var keys: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                key("esc", label: "Escape") { session.press(KeyPress(key: .escape)) }
-                key("tab", label: "Tab") { session.press(KeyPress(key: .tab, text: "\t")) }
-                Toggle(isOn: $session.isControlLatched) {
-                    Text("ctrl")
-                        .font(.body.monospaced())
-                        .frame(minWidth: 32)
+            HStack(spacing: 6) {
+                key("esc", label: "Escape") { press(KeyPress(key: .escape)) }
+                key("tab", label: "Tab") { press(KeyPress(key: .tab, text: "\t")) }
+                ModifierKey(title: "ctrl", label: "Control", modifier: .control, session: session)
+                ModifierKey(title: "alt", label: "Option", modifier: .alt, session: session)
+                ModifierKey(title: "shift", label: "Shift", modifier: .shift, session: session)
+                ForEach(Self.symbols, id: \.self) { symbol in
+                    key(symbol, label: LocalizedStringKey(symbol)) { type(symbol) }
                 }
-                .toggleStyle(.button)
-                .accessibilityLabel("Control")
-                .accessibilityHint("Applies Control to the next key you type.")
-                key("arrow.left", symbol: true, label: "Left") { session.press(KeyPress(key: .left)) }
-                key("arrow.down", symbol: true, label: "Down") { session.press(KeyPress(key: .down)) }
-                key("arrow.up", symbol: true, label: "Up") { session.press(KeyPress(key: .up)) }
-                key("arrow.right", symbol: true, label: "Right") { session.press(KeyPress(key: .right)) }
-                key("|", label: "Pipe") { session.type("|") }
-                key("~", label: "Tilde") { session.type("~") }
-                key("/", label: "Slash") { session.type("/") }
-                key("-", label: "Dash") { session.type("-") }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, 8)
             .padding(.vertical, 6)
         }
         .scrollIndicators(.hidden)
-        .buttonStyle(.bordered)
+        .buttonStyle(KeyCapStyle())
+        .sensoryFeedback(.selection, trigger: session.modifiers)
     }
 
-    private func key(_ title: String, symbol: Bool = false, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    private static let symbols = ["|", "~", "/", "-", "_", "`", "\\", "*", "&", "$", "<", ">", "[", "]", "{", "}"]
+
+    private func press(_ key: KeyPress) {
+        presses += 1
+        session.press(key)
+    }
+
+    private func type(_ text: String) {
+        presses += 1
+        session.type(text)
+    }
+
+    private func key(_ title: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Group {
-                if symbol {
-                    Label(label, systemImage: title)
-                        .labelStyle(.iconOnly)
-                } else {
-                    Text(verbatim: title)
-                        .font(.body.monospaced())
-                }
-            }
-            .frame(minWidth: 32)
+            Text(verbatim: title)
+                .font(.body.monospaced())
+                .frame(minWidth: 22)
         }
         .accessibilityLabel(label)
+    }
+}
+
+/// A modifier key: off, once (filled) or locked (filled, with a bar under the title).
+private struct ModifierKey: View {
+    let title: String
+    let label: LocalizedStringKey
+    let modifier: KeyModifiers
+    let session: TerminalSession
+
+    var body: some View {
+        let state = session.modifiers.state(of: modifier)
+        Button { session.tap(modifier) } label: {
+            Text(verbatim: title)
+                .font(.body.monospaced())
+                .underline(state == .locked)
+                .frame(minWidth: 34)
+        }
+        .buttonStyle(KeyCapStyle(isOn: state != .off))
+        .accessibilityLabel(label)
+        .accessibilityValue(state == .locked ? "Locked" : state == .once ? "On for the next key" : "Off")
+        .accessibilityHint("Tap to apply to the next key. Tap twice to lock.")
+    }
+}
+
+/// A key cap: a rounded fill, the accent colour while on, dimmed while pressed.
+struct KeyCapStyle: ButtonStyle {
+    var isOn = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 8)
+            .frame(minHeight: 34)
+            .foregroundStyle(isOn ? Color.white : Color.primary)
+            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.secondary), in: .rect(cornerRadius: 8))
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }

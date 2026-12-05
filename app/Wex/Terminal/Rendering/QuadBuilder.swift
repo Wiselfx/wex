@@ -7,17 +7,36 @@ import Ghostty
 /// where in a cell an underline sits or how wide a bar cursor is.
 struct QuadBuilder {
     let metrics: CellMetrics
+    var margins = Margins()
     let entry: (CellGlyph) -> AtlasEntry?
 
     func quads(for frame: FrameLayout) -> [QuadInstance] {
         var quads: [QuadInstance] = []
         quads.reserveCapacity(frame.backgrounds.count + frame.glyphs.count + frame.decorations.count + 8)
-        for rect in frame.backgrounds { add(rect, to: &quads) }
+        for rect in frame.backgrounds { addBackground(rect, in: frame, to: &quads) }
         for glyph in frame.glyphs { add(glyph, to: &quads) }
         for rect in frame.decorations { add(rect, to: &quads) }
         for rect in frame.cursor { add(rect, to: &quads) }
         if let glyph = frame.cursorGlyph { add(glyph, to: &quads) }
         return quads
+    }
+
+    /// A background run, stretched into the margins it touches.
+    private func addBackground(_ rect: CellRect, in frame: FrameLayout, to quads: inout [QuadInstance]) {
+        var left = Float(rect.column) * metrics.width
+        var top = Float(rect.row) * metrics.height
+        var right = Float(rect.column + rect.columns) * metrics.width
+        var bottom = top + metrics.height
+        if rect.column == 0 { left -= margins.left }
+        if rect.column + rect.columns >= frame.columns { right += margins.right }
+        if margins.extendsVertically {
+            if rect.row == 0 { top -= margins.top }
+            if rect.row == frame.rows - 1 { bottom += margins.bottom }
+        }
+        quads.append(QuadInstance(
+            origin: SIMD2(left, top), size: SIMD2(right - left, bottom - top),
+            color: rect.color.simd(opacity: rect.opacity), atlas: .zero, kind: QuadInstance.solid
+        ))
     }
 
     private func add(_ glyph: CellGlyph, to quads: inout [QuadInstance]) {

@@ -1,3 +1,4 @@
+import Foundation
 import Ghostty
 import Observation
 import WexClient
@@ -8,8 +9,8 @@ import WexProtocol
 @Observable
 final class TerminalSession {
     private(set) var state: BlockLinkState = .connecting
-    /// The key bar's Control key: applies to the next key.
-    var isControlLatched = false
+    /// The key bar's modifier keys.
+    var modifiers = StickyModifiers()
     /// Called when frames change the mirror, so the view can wake its display link.
     @ObservationIgnored var onActivity: (() -> Void)?
 
@@ -66,13 +67,19 @@ final class TerminalSession {
         press(KeyPress(key: key, modifiers: modifiers, text: produced, unshifted: text.lowercased().unicodeScalars.first))
     }
 
+    /// A tap on a key bar modifier.
+    func tap(_ modifier: KeyModifiers) {
+        modifiers.tap(modifier, at: ProcessInfo.processInfo.systemUptime)
+    }
+
     /// Encodes a key for the program's current modes (application cursor keys, Kitty
-    /// keyboard flags) as mirrored from the server, applying a latched Control key.
+    /// keyboard flags) as mirrored from the server, applying the key bar's modifiers.
     func press(_ press: KeyPress) {
         var press = press
-        if isControlLatched {
-            isControlLatched = false
-            press.modifiers.insert(.control)
+        if !modifiers.active.isEmpty {
+            let sticky = modifiers.consume()
+            press.modifiers.formUnion(sticky)
+            if sticky.contains(.shift) { press.text = press.text.uppercased() }
         }
         if press.modifiers.contains(.control) {
             // Control consumes the text; the encoder derives the control code from the key.

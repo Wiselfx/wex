@@ -5,7 +5,9 @@ import QuartzCore
 /// Draws ``FrameLayout``s into a Metal layer: one instanced draw of solid and glyph quads.
 @MainActor
 final class TerminalRenderer {
-    let font: TerminalFont
+    var font: TerminalFont {
+        didSet { if font != oldValue { atlas = nil } }
+    }
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
@@ -43,15 +45,15 @@ final class TerminalRenderer {
     }
 
     /// Draws `frame` with its grid origin at `shift` device pixels (padding, smooth
-    /// scrolling).
-    func draw(_ frame: FrameLayout, in layer: CAMetalLayer, shift: SIMD2<Float> = .zero) {
+    /// scrolling); edge backgrounds extend into `margins`.
+    func draw(_ frame: FrameLayout, in layer: CAMetalLayer, shift: SIMD2<Float> = .zero, margins: Margins = Margins()) {
         let scale = layer.contentsScale
         if scale != self.scale || atlas == nil {
             self.scale = scale
             atlas = GlyphAtlas(device: device, font: font, scale: scale)
         }
         guard let atlas, layer.drawableSize.width > 0, layer.drawableSize.height > 0 else { return }
-        let quads = buildQuads(frame, atlas: atlas, metrics: CellMetrics(font: font, scale: scale))
+        let quads = buildQuads(frame, atlas: atlas, metrics: CellMetrics(font: font, scale: scale), margins: margins)
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
 
         let pass = MTLRenderPassDescriptor()
@@ -81,8 +83,8 @@ final class TerminalRenderer {
 
     /// If the atlas filled up and started over while building, earlier glyphs point at
     /// reused slots; building once more against the fresh atlas fixes that.
-    private func buildQuads(_ frame: FrameLayout, atlas: GlyphAtlas, metrics: CellMetrics) -> [QuadInstance] {
-        let builder = QuadBuilder(metrics: metrics) { atlas.entry(for: $0) }
+    private func buildQuads(_ frame: FrameLayout, atlas: GlyphAtlas, metrics: CellMetrics, margins: Margins) -> [QuadInstance] {
+        let builder = QuadBuilder(metrics: metrics, margins: margins) { atlas.entry(for: $0) }
         let generation = atlas.generation
         let quads = builder.quads(for: frame)
         return atlas.generation == generation ? quads : builder.quads(for: frame)

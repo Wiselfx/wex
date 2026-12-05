@@ -56,7 +56,7 @@ extension Terminal {
         _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_SELECTION, &selection)
     }
 
-    private func gridRef(at point: CellPoint) -> GhosttyGridRef? {
+    func gridRef(at point: CellPoint) -> GhosttyGridRef? {
         var target = GhosttyPoint()
         target.tag = GHOSTTY_POINT_TAG_VIEWPORT
         target.value.coordinate = GhosttyPointCoordinate(x: UInt16(clamping: point.column), y: UInt32(clamping: point.row))

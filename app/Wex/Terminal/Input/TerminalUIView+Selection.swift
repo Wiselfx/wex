@@ -1,18 +1,25 @@
 import Ghostty
 import UIKit
 
-/// Touch selection: long-press selects a word, dragging on extends it, and the edit menu
-/// offers Copy and Paste (⌘C and ⌘V on a hardware keyboard reach the same actions). The
-/// selection lives in the mirrored terminal, which keeps it on its text as output scrolls.
+/// Touch selection and links.
+///
+/// Long-press selects a word and dragging on extends it; afterwards a handle at each end
+/// moves that end. The system loupe magnifies the text under the finger while dragging.
+/// The edit menu offers Copy and Paste (⌘C and ⌘V on a hardware keyboard reach the same
+/// actions); a copy flashes the copied cells. A tap on a link (OSC 8 hyperlink, or a URL in
+/// the text) offers Open and Copy. The selection lives in the mirrored terminal, which keeps
+/// it on its text as output scrolls.
 extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
     @objc func selectText(_ gesture: UILongPressGestureRecognizer) {
         guard let terminal = mirror?.terminal else { return }
-        let cell = cell(at: gesture.location(in: self))
+        let location = gesture.location(in: self)
+        let cell = cell(at: location)
         switch gesture.state {
         case .began:
             editMenu.dismissMenu()
             if !terminal.selectWord(at: cell) { terminal.select(from: cell, to: cell) }
             selectionAnchor = terminal.selectionBounds
+            loupe = UITextLoupeSession.begin(at: location, fromSelectionWidgetView: nil, in: self)
         case .changed:
             guard let start = selectionAnchor?.start, let end = selectionAnchor?.end else { return }
             // Extend away from the word first pressed, in whichever direction the finger goes.
@@ -21,24 +28,77 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             } else {
                 terminal.select(from: start, to: cell)
             }
+            loupe?.move(to: location)
         case .ended:
             selectionAnchor = nil
-            showEditMenu(at: gesture.location(in: self))
+            endLoupe()
+            showSelectionMenu()
         default:
             selectionAnchor = nil
+            endLoupe()
         }
         contentChanged()
     }
 
-    /// A tap clears a selection, or brings up the keyboard.
+    @objc func dragHandle(_ gesture: UIPanGestureRecognizer) {
+        guard let handle = gesture.view as? SelectionHandle, let terminal = mirror?.terminal else { return }
+        let touch = gesture.location(in: self)
+        switch gesture.state {
+        case .began:
+            guard let bounds = terminal.selectionBounds, let start = bounds.start, let end = bounds.end else { return }
+            editMenu.dismissMenu()
+            let anchor = handle.anchor
+            handleDrag = SelectionHandleDrag(
+                fixed: handle.edge == .start ? end : start,
+                offset: CGPoint(x: anchor.x - touch.x, y: anchor.y - touch.y)
+            )
+            loupe = UITextLoupeSession.begin(at: anchor, fromSelectionWidgetView: handle, in: self)
+        case .changed:
+            guard let drag = handleDrag else { return }
+            let point = CGPoint(x: touch.x + drag.offset.x, y: touch.y + drag.offset.y)
+            // The anchor is on a cell edge; aim half a cell inside the selection.
+            let inward = handle.edge == .start ? font.cellWidth / 2 : -font.cellWidth / 2
+            terminal.select(from: drag.fixed, to: cell(at: CGPoint(x: point.x + inward, y: point.y)))
+            loupe?.move(to: point)
+            contentChanged()
+        default:
+            guard handleDrag != nil else { return }
+            handleDrag = nil
+            endLoupe()
+            showSelectionMenu()
+        }
+    }
+
+    /// A tap clears a selection, offers a link, or brings up the keyboard.
     @objc func tapped(_ gesture: UITapGestureRecognizer) {
         if let terminal = mirror?.terminal, terminal.hasSelection {
             terminal.clearSelection()
             editMenu.dismissMenu()
             contentChanged()
-        } else {
-            becomeFirstResponder()
+            return
         }
+        let location = gesture.location(in: self)
+        if let url = link(at: location) {
+            editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: url as NSURL, sourcePoint: location))
+            return
+        }
+        becomeFirstResponder()
+    }
+
+    /// The link under `point`: the program's hyperlink, else a URL written in the row.
+    func link(at point: CGPoint) -> URL? {
+        guard let terminal = mirror?.terminal else { return nil }
+        let cell = cell(at: point)
+        let text = terminal.hyperlink(at: cell)
+            ?? rows.first { $0.y == cell.row }.flatMap { LinkFinder.link(in: $0, at: cell.column)?.url }
+        return text.flatMap { URL(string: $0) }
+    }
+
+    /// Shows the edit menu above the start of the selection.
+    func showSelectionMenu() {
+        guard let start = mirror?.terminal?.selectionBounds?.start else { return }
+        let frame = cellFrame(start)
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: frame.midX, y: frame.minY)))
     }
 
     func showEditMenu(at point: CGPoint) {
@@ -50,6 +110,16 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         menuFor configuration: UIEditMenuConfiguration,
         suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
+        if let url = configuration.identifier as? URL {
+            return UIMenu(title: url.absoluteString, children: [
+                UIAction(title: String(localized: "Open Link"), image: UIImage(systemName: "safari")) { _ in
+                    UIApplication.shared.open(url)
+                },
+                UIAction(title: String(localized: "Copy Link"), image: UIImage(systemName: "link")) { _ in
+                    UIPasteboard.general.url = url
+                },
+            ])
+        }
         var actions: [UIAction] = []
         if mirror?.terminal?.hasSelection == true {
             actions.append(UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
@@ -67,6 +137,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
     func copySelection() {
         guard let terminal = mirror?.terminal, let text = terminal.selectedText(), !text.isEmpty else { return }
         UIPasteboard.general.string = text
+        flashSelection()
         terminal.clearSelection()
         contentChanged()
     }
@@ -77,9 +148,65 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         onPaste?(text)
     }
 
-    private func cell(at point: CGPoint) -> CellPoint {
+    /// Puts the handles on the selection's ends, or hides them.
+    func updateSelectionHandles() {
+        let bounds = mirror?.terminal?.selectionBounds
+        for handle in [startHandle, endHandle] {
+            guard let cell = handle.edge == .start ? bounds?.start : bounds?.end else {
+                handle.isHidden = true
+                continue
+            }
+            handle.place(cell: cellFrame(cell))
+            handle.isHidden = false
+        }
+    }
+
+    /// Lights the selected cells and fades them out: the copy happened.
+    private func flashSelection() {
+        guard let bounds = mirror?.terminal?.selectionBounds, let grid else { return }
+        let start = bounds.start ?? CellPoint(column: 0, row: 0)
+        let end = bounds.end ?? CellPoint(column: Int(grid.cols) - 1, row: Int(grid.rows) - 1)
+        guard start.row <= end.row else { return }
+        let path = UIBezierPath()
+        for row in start.row...end.row {
+            let first = row == start.row ? start.column : 0
+            let last = row == end.row ? end.column : Int(grid.cols) - 1
+            guard last >= first else { continue }
+            path.append(UIBezierPath(rect: cellFrame(CellPoint(column: first, row: row)).union(cellFrame(CellPoint(column: last, row: row)))))
+        }
+        let flash = CAShapeLayer()
+        flash.path = path.cgPath
+        flash.fillColor = UIColor.white.withAlphaComponent(0.45).cgColor
+        flash.opacity = 0
+        layer.addSublayer(flash)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { flash.removeFromSuperlayer() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.4
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        flash.add(fade, forKey: "fade")
+        CATransaction.commit()
+    }
+
+    private func endLoupe() {
+        loupe?.invalidate()
+        loupe = nil
+    }
+
+    /// A viewport cell's rectangle, in points.
+    func cellFrame(_ cell: CellPoint) -> CGRect {
+        CGRect(
+            x: gridOrigin.x + CGFloat(cell.column) * font.cellWidth,
+            y: gridOrigin.y + CGFloat(cell.row) * font.cellHeight - rowShift,
+            width: font.cellWidth, height: font.cellHeight
+        )
+    }
+
+    func cell(at point: CGPoint) -> CellPoint {
         let columns = max(Int(grid?.cols ?? 1), 1)
-        let rows = max(Int(grid?.rows ?? 1), 1)
+        let rows = max(self.rows.count, 1)
         let x = point.x - gridOrigin.x
         let y = point.y - gridOrigin.y + rowShift
         return CellPoint(
