@@ -71,5 +71,10 @@ struct BellTests {
         plain.cursor = nil
         #expect(try TerminalTheme(ghostty: plain.ghosttyText, name: plain.name) == plain)
         #expect(RGB(r: 1, g: 0xAB, b: 0).hex == "#01ab00")
+        var highlighted = TerminalTheme.wexDark
+        highlighted.highlights = HighlightColors(
+            selectionBackground: RGB(r: 1, g: 2, b: 3), selectionForeground: RGB(r: 4, g: 5, b: 6), cursorText: RGB(r: 7, g: 8, b: 9)
+        )
+        #expect(try TerminalTheme(ghostty: highlighted.ghosttyText, name: highlighted.name) == highlighted)
     }
 }

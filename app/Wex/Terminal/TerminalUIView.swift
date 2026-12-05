@@ -348,7 +348,10 @@ final class TerminalUIView: UIView {
             extendsVertically: boundTerminal?.isAlternateScreen ?? false
         )
         renderer.draw(
-            FrameLayout(rows: drawn, columns: columns, colors: colors, cursor: cursor, minimumContrast: preferences.minimumContrast),
+            FrameLayout(
+                rows: drawn, columns: columns, colors: colors, cursor: cursor,
+                minimumContrast: preferences.minimumContrast, highlights: theme.highlights
+            ),
             in: metalLayer, shift: SIMD2(originX, originY), margins: margins,
             cursor: cursorDrawing(for: cursor, cell: SIMD2(cellWidth, cellHeight))
         )

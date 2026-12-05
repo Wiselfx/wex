@@ -17,15 +17,17 @@ public struct FrameLayout: Hashable, Sendable {
 
     static let faintOpacity: Float = 0.55
     private var minimumContrast: Double = 1
+    private var highlights = HighlightColors()
 
     /// `minimumContrast` above 1: text colors too close to their background are pushed
     /// toward black or white until they reach that WCAG ratio.
     public init(
         rows renderRows: [RenderRow], columns: Int, colors: RenderColors, cursor renderCursor: RenderCursor,
-        minimumContrast: Double = 1
+        minimumContrast: Double = 1, highlights: HighlightColors = HighlightColors()
     ) {
         self.columns = columns
         self.minimumContrast = minimumContrast
+        self.highlights = highlights
         self.rows = renderRows.count
         background = colors.background
         for row in renderRows {
@@ -37,7 +39,7 @@ public struct FrameLayout: Hashable, Sendable {
     private mutating func add(_ row: RenderRow, colors: RenderColors) {
         var run: CellRect?
         for (column, cell) in row.cells.enumerated() {
-            var (foreground, background) = Self.colors(of: cell, in: colors)
+            var (foreground, background) = Self.colors(of: cell, in: colors, highlights: highlights)
             if minimumContrast > 1 {
                 foreground = foreground.ensuringContrast(minimumContrast, against: background ?? colors.background)
             }
@@ -92,14 +94,18 @@ public struct FrameLayout: Hashable, Sendable {
             cursorGlyph = CellGlyph(
                 column: column, row: y, columns: width, text: cell.text,
                 bold: cell.attributes.contains(.bold), italic: cell.attributes.contains(.italic),
-                color: colors.background, opacity: 1
+                color: highlights.cursorText ?? colors.background, opacity: 1
             )
         }
     }
 
-    /// Foreground and non-default background, with inverse and selection applied.
-    static func colors(of cell: RenderCell, in colors: RenderColors) -> (RGB, RGB?) {
+    /// Foreground and non-default background, with inverse and selection applied. A theme
+    /// selection background replaces inversion for selected cells.
+    static func colors(of cell: RenderCell, in colors: RenderColors, highlights: HighlightColors = HighlightColors()) -> (RGB, RGB?) {
         let foreground = cell.foreground ?? colors.foreground
+        if cell.selected, let background = highlights.selectionBackground {
+            return (highlights.selectionForeground ?? foreground, background)
+        }
         guard cell.attributes.contains(.inverse) != cell.selected else { return (foreground, cell.background) }
         return (cell.background ?? colors.background, foreground)
     }

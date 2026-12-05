@@ -62,6 +62,17 @@ struct ThemeEditor: View {
                     }
                 }
                 Section {
+                    OptionalThemeColorRow("Cursor Text", color: $draft.highlights.cursorText, initial: draft.background)
+                    OptionalThemeColorRow("Selection Background", color: $draft.highlights.selectionBackground, initial: draft.palette[4])
+                    if draft.highlights.selectionBackground != nil {
+                        OptionalThemeColorRow("Selection Text", color: $draft.highlights.selectionForeground, initial: draft.foreground)
+                    }
+                } header: {
+                    Text("Highlights")
+                } footer: {
+                    Text("Off: the character under a block cursor takes the background color, and selected text swaps its colors.")
+                }
+                Section {
                     ForEach(0..<8, id: \.self) { index in
                         ThemeColorRow(Self.colorNames[index], index: index, color: $draft.palette[index])
                     }

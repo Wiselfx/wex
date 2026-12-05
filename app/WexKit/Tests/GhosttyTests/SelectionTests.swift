@@ -47,6 +47,11 @@ struct SelectionTests {
         #expect(selected == Array(6...10))
         let frame = FrameLayout(rows: state.rows(onlyDirty: false), columns: state.cols, colors: state.colors, cursor: state.cursor)
         #expect(frame.backgrounds.contains { $0.column == 6 && $0.columns == 5 && $0.color == state.colors.foreground })
+        // A theme's selection colors replace inversion.
+        let highlight = HighlightColors(selectionBackground: RGB(r: 1, g: 2, b: 3), selectionForeground: RGB(r: 4, g: 5, b: 6))
+        let themed = FrameLayout(rows: state.rows(onlyDirty: false), columns: state.cols, colors: state.colors, cursor: state.cursor, highlights: highlight)
+        #expect(themed.backgrounds.contains { $0.column == 6 && $0.columns == 5 && $0.color == RGB(r: 1, g: 2, b: 3) })
+        #expect(themed.glyphs.filter { (6...10).contains($0.column) }.allSatisfy { $0.color == RGB(r: 4, g: 5, b: 6) })
     }
 
     @Test func followsTextAsOutputScrolls() throws {

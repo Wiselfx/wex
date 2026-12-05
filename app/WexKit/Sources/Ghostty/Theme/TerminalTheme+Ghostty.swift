@@ -6,12 +6,14 @@ extension TerminalTheme {
     }
 
     /// Reads a Ghostty theme file (`key = value` lines): `background`, `foreground`,
-    /// `cursor-color`, `palette = N=#rrggbb`. Other keys are ignored. Palette entries a
+    /// `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground`,
+    /// `palette = N=#rrggbb`. Other keys are ignored. Palette entries a
     /// file leaves out take the colors of `fallback`.
     public init(ghostty text: String, name: String, fallback: TerminalTheme = .wexDark) throws(ParseError) {
         var background: RGB?
         var foreground: RGB?
         var cursor: RGB?
+        var highlights = HighlightColors()
         var palette = fallback.palette
         for (number, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             let line = raw.trimmed
@@ -23,6 +25,9 @@ extension TerminalTheme {
             case "background": background = RGB(hex: value)
             case "foreground": foreground = RGB(hex: value)
             case "cursor-color": cursor = RGB(hex: value)
+            case "cursor-text": highlights.cursorText = RGB(hex: value)
+            case "selection-background": highlights.selectionBackground = RGB(hex: value)
+            case "selection-foreground": highlights.selectionForeground = RGB(hex: value)
             case "palette":
                 let parts = value.split(separator: "=", maxSplits: 1)
                 guard parts.count == 2, let index = Int(parts[0].trimmed),
@@ -36,7 +41,7 @@ extension TerminalTheme {
         }
         guard let background else { throw .missing("background") }
         guard let foreground else { throw .missing("foreground") }
-        self.init(name: name, background: background, foreground: foreground, cursor: cursor, palette: palette)
+        self.init(name: name, background: background, foreground: foreground, cursor: cursor, palette: palette, highlights: highlights)
     }
 }
 
@@ -45,6 +50,9 @@ extension TerminalTheme {
     public var ghosttyText: String {
         var lines = ["background = \(background.hex)", "foreground = \(foreground.hex)"]
         if let cursor { lines.append("cursor-color = \(cursor.hex)") }
+        if let color = highlights.cursorText { lines.append("cursor-text = \(color.hex)") }
+        if let color = highlights.selectionBackground { lines.append("selection-background = \(color.hex)") }
+        if let color = highlights.selectionForeground { lines.append("selection-foreground = \(color.hex)") }
         for (index, color) in palette.enumerated() {
             lines.append("palette = \(index)=\(color.hex)")
         }

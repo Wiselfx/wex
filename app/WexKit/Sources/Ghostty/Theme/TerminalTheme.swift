@@ -8,16 +8,22 @@ public struct TerminalTheme: Hashable, Sendable, Identifiable {
     public var cursor: RGB?
     /// ANSI colors 0–15.
     public var palette: [RGB]
+    /// Selection and cursor-character colors; nil members use inversion.
+    public var highlights: HighlightColors
 
     public var id: String { name }
 
-    public init(name: String, background: RGB, foreground: RGB, cursor: RGB? = nil, palette: [RGB]) {
+    public init(
+        name: String, background: RGB, foreground: RGB, cursor: RGB? = nil, palette: [RGB],
+        highlights: HighlightColors = HighlightColors()
+    ) {
         precondition(palette.count == 16, "a theme has 16 ANSI colors")
         self.name = name
         self.background = background
         self.foreground = foreground
         self.cursor = cursor
         self.palette = palette
+        self.highlights = highlights
     }
 
     /// Light themes have a background brighter than mid-grey (relative luminance).
