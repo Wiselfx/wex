@@ -1,0 +1,21 @@
+/// A control-channel method and its parameters.
+public enum ControlCall: Hashable, Sendable {
+    case hello(Hello)
+    case blockList
+    case blockGet(BlockRef)
+    case blockCreate(BlockCreate)
+    case blockClose(BlockRef)
+    /// Returns a one-time ticket for the block's data socket.
+    case blockAttach(BlockRef)
+
+    public var method: String {
+        switch self {
+        case .hello: "hello"
+        case .blockList: "block.list"
+        case .blockGet: "block.get"
+        case .blockCreate: "block.create"
+        case .blockClose: "block.close"
+        case .blockAttach: "block.attach"
+        }
+    }
+}

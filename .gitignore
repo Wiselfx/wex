@@ -8,8 +8,9 @@ DerivedData/
 *.xcodeproj/
 xcuserdata/
 *.xcuserstate
-/app/Vendor/GhosttyVT.xcframework/
-/app/Vendor/build/
+/app/WexKit/Vendor/GhosttyVt.xcframework/
+/app/WexKit/Vendor/linux/
+/app/WexKit/Vendor/build/
 
 # OS
 .DS_Store

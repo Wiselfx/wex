@@ -1,0 +1,17 @@
+{
+  "id": 1,
+  "result": {
+    "api_revision": 1,
+    "hostname": "devbox",
+    "limits": {
+      "max_blocks": 64,
+      "scrollback_bytes": 67108864
+    },
+    "seq": 17,
+    "server": {
+      "name": "wex-server",
+      "version": "0.1.0"
+    },
+    "snapshot_format": 1
+  }
+}

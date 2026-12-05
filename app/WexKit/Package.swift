@@ -1,0 +1,44 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+// WexKit: the Wex app's core, shared by the iOS app and tests.
+//
+// - WexProtocol: wire types (pure Swift, builds everywhere).
+// - Ghostty: Swift wrapper over libghostty-vt's C API.
+//
+// libghostty-vt comes from scripts/build-libghostty.sh at the pinned Ghostty commit:
+// an xcframework on Apple platforms, a static library on Linux (for running tests there).
+
+#if os(Linux)
+let ghosttyVt: Target = .target(
+    name: "GhosttyVt",
+    path: "Vendor/linux",
+    exclude: ["lib"],
+    publicHeadersPath: "include",
+    linkerSettings: [
+        .unsafeFlags(["-L\(Context.packageDirectory)/Vendor/linux/lib"]),
+        .linkedLibrary("ghostty-vt"),
+    ]
+)
+let ghosttyLink: [LinkerSetting] = []
+#else
+let ghosttyVt: Target = .binaryTarget(name: "GhosttyVt", path: "Vendor/GhosttyVt.xcframework")
+let ghosttyLink: [LinkerSetting] = []
+#endif
+
+let package = Package(
+    name: "WexKit",
+    platforms: [.iOS(.v26), .macOS(.v26)],
+    products: [
+        .library(name: "WexProtocol", targets: ["WexProtocol"]),
+        .library(name: "Ghostty", targets: ["Ghostty"]),
+    ],
+    targets: [
+        .target(name: "WexProtocol"),
+        ghosttyVt,
+        .target(name: "Ghostty", dependencies: ["GhosttyVt", "WexProtocol"], linkerSettings: ghosttyLink),
+        .testTarget(name: "WexProtocolTests", dependencies: ["WexProtocol"]),
+        .testTarget(name: "GhosttyTests", dependencies: ["Ghostty", "WexProtocol"]),
+    ],
+    swiftLanguageModes: [.v6]
+)

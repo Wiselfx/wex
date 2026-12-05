@@ -1,0 +1,14 @@
+{
+  "id": 1,
+  "method": "hello",
+  "params": {
+    "api_revision": 1,
+    "client": {
+      "name": "wex-ios",
+      "version": "0.1.0"
+    },
+    "snapshot_formats": [
+      1
+    ]
+  }
+}
