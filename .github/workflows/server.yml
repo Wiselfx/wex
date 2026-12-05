@@ -1,15 +1,12 @@
 name: server
 
+# Manual only. Routine checks run locally: scripts/check.sh.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
   group: server-${{ github.ref }}
-  # Cancel superseded PR runs only; every push to main gets a full result.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   test:
