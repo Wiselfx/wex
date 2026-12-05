@@ -14,6 +14,8 @@ final class ServerSession {
     private(set) var blocks: [BlockInfo] = []
     /// The block whose terminal is on screen; it gets no notifications.
     var shownBlock: BlockID?
+    /// The latest `block.focus`: the block to show.
+    private(set) var focusRequest: FocusRequest?
     /// Server ports served on this device's loopback: server port to local port.
     private(set) var forwardedPorts: [UInt16: UInt16] = [:]
     @ObservationIgnored private var forwarders: [UInt16: PortForwarder] = [:]
@@ -212,6 +214,9 @@ final class ServerSession {
         case let .blockNotification(id, title, body):
             guard let block = blocks.first(where: { $0.id == id }) else { return }
             ActivityNotifier.shared.programNotification(block: block, server: host.name, title: title, body: body, shown: isShown(id))
+        case let .blockFocus(id):
+            guard blocks.contains(where: { $0.id == id }) else { return }
+            focusRequest = FocusRequest(block: id)
         case .blockBell, .unknown:
             break
         }

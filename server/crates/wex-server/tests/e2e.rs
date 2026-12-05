@@ -577,6 +577,34 @@ async fn blocks_report_ports_their_programs_listen_on() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn focus_requests_reach_every_client() {
+    let (addr, _app) = start_server().await;
+    let mut asker = Control::connect(addr).await;
+    asker.hello().await;
+    let mut viewer = Control::connect(addr).await;
+    viewer.hello().await;
+    let info = asker
+        .call("block.create", json!({"cols": 80, "rows": 24}))
+        .await
+        .unwrap();
+    let block = info["id"].clone();
+    asker
+        .call("block.focus", json!({"block": block}))
+        .await
+        .unwrap();
+    let event = viewer.wait_event("block.focus").await;
+    assert_eq!(event["data"]["block"], block);
+    let missing = asker
+        .call(
+            "block.focus",
+            json!({"block": "block:00000000-0000-0000-0000-000000000000"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(missing["code"], "not_found");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn tunnels_carry_tcp_to_loopback_ports() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let (addr, _app) = start_server().await;

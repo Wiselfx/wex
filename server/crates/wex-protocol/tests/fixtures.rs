@@ -294,6 +294,20 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             }),
         ),
         (
+            "request-block-focus",
+            v(&Request {
+                id: 17,
+                call: Call::BlockFocus(BlockRef { block: block() }),
+            }),
+        ),
+        (
+            "event-block-focus",
+            v(&ServerMessage::Event(Event {
+                seq: 23,
+                kind: EventKind::BlockFocus { block: block() },
+            })),
+        ),
+        (
             "response-block-capture",
             v(&ServerMessage::Response(Response::ok(
                 16,

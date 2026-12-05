@@ -98,6 +98,11 @@ struct BlockListView: View {
         }
         .onChange(of: IntentRouter.shared.pending, initial: true) { openRequestedTerminal() }
         .onChange(of: isConnected) { openRequestedTerminal() }
+        .onChange(of: session.focusRequest) { _, request in
+            // With a terminal open, its screen switches blocks itself.
+            guard openBlock == nil, let request, let block = session.blocks.first(where: { $0.id == request.block }) else { return }
+            openBlock = block
+        }
         .task {
             await ActivityNotifier.shared.requestAuthorization()
         }

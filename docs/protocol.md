@@ -36,6 +36,7 @@ snapshot format.
 | `block.upload` | `block`, `name`, `size` (exact bytes, 1 GiB max) | `ticket`, `url`, `path` |
 | `block.download` | `block`, `path`, `if_none_match?` | `path`, `name`, `size`, `modified_ms`, `version`, `not_modified?`, `ticket?`, `url?` |
 | `block.write` | `block`, `data` (UTF-8, 64 KiB max), typed as by a keyboard | `{}` |
+| `block.focus` | `block` | `{}`; sends the `block.focus` event |
 | `block.capture` | `block`, `lines?` (the last N only) | `text`: plain text of history and screen, trailing blanks trimmed |
 | `block.attach` | `block`, `size?{cols, rows, cell_width_px, cell_height_px}` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
 
@@ -59,7 +60,8 @@ exit.
 Events are notify-then-fetch: `block.created`, `block.updated` (name, title, directory, size,
 process or activity; fetch with `block.get`), `block.exited {exit_code}`, `block.closed`.
 Carrying data: `block.notification {block, title, body}` (OSC 9, OSC 777; program text,
-cleaned), `block.bell {block}` (at most every 500 ms). `seq` increases by one
+cleaned), `block.bell {block}` (at most every 500 ms), `block.focus {block}` (after a
+`block.focus` call: clients showing the server show the block). `seq` increases by one
 per event. Events with `seq` at or below the value returned by `hello` are stale. A client
 that falls too far behind is disconnected; it reconnects and re-lists.
 

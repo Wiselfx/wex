@@ -6,6 +6,8 @@ public enum ServerEvent: Hashable, Sendable {
     /// The program asked for a desktop notification. Untrusted text.
     case blockNotification(BlockID, title: String, body: String)
     case blockBell(BlockID)
+    /// Someone (the `wex focus` command, a script) asked for the block to be shown.
+    case blockFocus(BlockID)
     case blockExited(BlockID, exitCode: Int32)
     case blockClosed(BlockID)
     /// An event this client version doesn't know; ignore it.

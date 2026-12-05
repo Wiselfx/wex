@@ -6,8 +6,8 @@ use std::{collections::BTreeMap, io::Write, path::PathBuf, process::ExitCode, ti
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use wex_protocol::control::{
-    BlockCapture, BlockClose, BlockCreate, BlockInfo, BlockRename, BlockState, BlockWrite, Call,
-    CaptureResult, EventKind,
+    BlockCapture, BlockClose, BlockCreate, BlockInfo, BlockRef, BlockRename, BlockState,
+    BlockWrite, Call, CaptureResult, EventKind,
 };
 use wex_server::client::{Client, default_socket, short_id};
 
@@ -47,6 +47,9 @@ enum Command {
         /// Wait for the program to exit and exit with its status.
         #[arg(long)]
         wait: bool,
+        /// Show the block on devices showing this server.
+        #[arg(long)]
+        focus: bool,
         #[arg(last = true, value_name = "COMMAND")]
         command: Vec<String>,
     },
@@ -75,6 +78,11 @@ enum Command {
         /// Give up after this many seconds (exit status 124).
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<f64>,
+    },
+    /// Show a block on devices showing this server.
+    Focus {
+        #[arg(short, long, value_name = "BLOCK")]
+        block: Option<String>,
     },
     /// Close a block, ending its program.
     Close {
@@ -130,6 +138,7 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
             cols,
             rows,
             wait,
+            focus,
             command,
         } => {
             let cwd = match cwd {
@@ -155,6 +164,11 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
                     .await?;
             }
             println!("{}", info.id);
+            if focus {
+                client
+                    .call(Call::BlockFocus(BlockRef { block: info.id }))
+                    .await?;
+            }
             if wait {
                 return wait_for_exit(&mut client, &info.id.to_string(), None).await;
             }
@@ -185,6 +199,12 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
         }
         Command::Wait { block, timeout } => {
             return wait_for_exit(&mut client, &target(block)?, timeout).await;
+        }
+        Command::Focus { block } => {
+            let info = client.resolve(&target(block)?).await?;
+            client
+                .call(Call::BlockFocus(BlockRef { block: info.id }))
+                .await?;
         }
         Command::Close { block } => {
             let info = client.resolve(&target(block)?).await?;

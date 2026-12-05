@@ -72,6 +72,7 @@ in every block, else the default socket). `-b BLOCK` takes a full ID, the start 
 | `wex send [-b BLOCK] [-r] TEXT...` | Types TEXT. `-r`: then Return. |
 | `wex capture [-b BLOCK] [-n N]` | Prints history and screen as plain text; `-n`: last N lines. |
 | `wex wait [-b BLOCK] [--timeout S]` | Waits for the program to exit; exits with its status (124 on timeout). |
+| `wex focus [-b BLOCK]` | Shows the block on devices showing the server. `wex new --focus` does it for a new block. |
 | `wex close [-b BLOCK]` | Ends the block. |
 | `wex rename [-b BLOCK] NAME` | Names the block. |
 | `wex notify TITLE [BODY]` | Notification on devices following the block (OSC 777 to the terminal). |

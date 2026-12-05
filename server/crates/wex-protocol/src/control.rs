@@ -58,6 +58,9 @@ pub enum Call {
     /// The block's text, history and screen; see [`CaptureResult`].
     #[serde(rename = "block.capture")]
     BlockCapture(BlockCapture),
+    /// Asks clients showing this server to show the block (`block.focus` event).
+    #[serde(rename = "block.focus")]
+    BlockFocus(BlockRef),
 }
 
 impl Call {
@@ -75,6 +78,7 @@ impl Call {
             Call::BlockDownload(_) => "block.download",
             Call::BlockWrite(_) => "block.write",
             Call::BlockCapture(_) => "block.capture",
+            Call::BlockFocus(_) => "block.focus",
         }
     }
 }
@@ -421,6 +425,9 @@ pub enum EventKind {
     /// The program rang the bell.
     #[serde(rename = "block.bell")]
     BlockBell { block: BlockId },
+    /// Someone asked for the block to be shown (`block.focus`).
+    #[serde(rename = "block.focus")]
+    BlockFocus { block: BlockId },
 }
 
 /// Anything the server sends on the control socket.

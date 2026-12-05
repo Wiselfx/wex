@@ -125,6 +125,10 @@ struct ControlFixtureTests {
             return
         }
         #expect(notification == .blockNotification(block, title: "Claude Code", body: "Waiting for input"))
+        guard case .event(23, .blockFocus(block)) = try ServerMessage.parse(try Fixtures.data("control/event-block-focus.json")) else {
+            Issue.record("block.focus did not decode")
+            return
+        }
         guard case .event(21, .blockBell(block)) = try ServerMessage.parse(try Fixtures.data("control/event-block-bell.json")) else {
             Issue.record("expected event 21")
             return

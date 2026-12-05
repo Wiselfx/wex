@@ -51,6 +51,11 @@ struct TerminalScreen: View {
             } failed: { actionError = $0.localizedDescription }
         }
         .animation(.snappy, value: server.lastClosed)
+        .onChange(of: server.focusRequest) { _, request in
+            if let request, request.block != blockID {
+                show(request.block, keepingKeyboard: session?.hasKeyboard?() ?? false)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Command Palette", systemImage: "command") { showsPalette = true }

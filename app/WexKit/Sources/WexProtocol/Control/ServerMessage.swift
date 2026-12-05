@@ -39,6 +39,8 @@ public enum ServerMessage: Sendable {
             try decoder.decode(EventEnvelope<NotificationData>.self, from: data).data.event
         case "block.bell":
             .blockBell(try decoder.decode(EventEnvelope<BlockRef>.self, from: data).data.block)
+        case "block.focus":
+            .blockFocus(try decoder.decode(EventEnvelope<BlockRef>.self, from: data).data.block)
         case "block.exited":
             try decoder.decode(EventEnvelope<ExitedData>.self, from: data).data.event
         default:

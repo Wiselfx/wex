@@ -177,6 +177,13 @@ async fn handle(
             }
             Err(e) => host_error(id, e),
         },
+        Call::BlockFocus(r) => match app.host.get(r.block) {
+            Ok(h) => {
+                h.send(BlockCmd::Focus);
+                Response::ok(id, &Empty {})
+            }
+            Err(e) => host_error(id, e),
+        },
         Call::BlockCapture(r) => match app.host.get(r.block) {
             Ok(h) => {
                 let (reply, text) = tokio::sync::oneshot::channel();

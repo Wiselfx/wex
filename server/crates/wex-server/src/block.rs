@@ -90,6 +90,8 @@ pub enum BlockCmd {
         lines: Option<u32>,
         reply: tokio::sync::oneshot::Sender<String>,
     },
+    /// Emits `block.focus`.
+    Focus,
     Close,
 }
 
@@ -459,6 +461,7 @@ impl Actor {
                 }
             }
             BlockCmd::Detach(id) => self.subs.retain(|s| s.sub.id != id),
+            BlockCmd::Focus => self.events.emit(EventKind::BlockFocus { block: self.id }),
             BlockCmd::Capture { lines, reply } => {
                 let text = self.engine.plain_text().unwrap_or_default();
                 let _ = reply.send(last_lines(&text, lines));
