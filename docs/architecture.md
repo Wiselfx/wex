@@ -47,6 +47,10 @@ The app decodes to `READY` as soon as the head arrives (well under a millisecond
 applies live output, and prepends history as it streams in. Attach time doesn't depend on
 history size.
 
+The client passes its size when it attaches, so the server resizes before taking the
+snapshot. libghostty drops history pages if the width changes after `READY`. If that still
+happens mid-restore, the app keeps the live screen and asks for a fresh snapshot.
+
 libghostty's decoder pulls bytes through a callback that must not run dry, so the app only
 calls it when its record index (`SnapshotRecordIndex`) shows that the next unit plus two
 records of lookahead are buffered. A test feeds a real snapshot in awkward chunks under

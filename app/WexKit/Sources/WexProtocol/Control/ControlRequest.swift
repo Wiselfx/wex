@@ -19,7 +19,8 @@ public struct ControlRequest: Hashable, Sendable, Encodable {
         switch call {
         case .hello(let p): try c.encode(p, forKey: .params)
         case .blockList: break
-        case .blockGet(let p), .blockClose(let p), .blockAttach(let p): try c.encode(p, forKey: .params)
+        case .blockGet(let p), .blockClose(let p): try c.encode(p, forKey: .params)
+        case .blockAttach(let p): try c.encode(p, forKey: .params)
         case .blockCreate(let p): try c.encode(p, forKey: .params)
         }
     }

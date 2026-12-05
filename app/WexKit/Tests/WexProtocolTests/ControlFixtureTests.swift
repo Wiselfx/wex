@@ -16,7 +16,7 @@ struct ControlFixtureTests {
             ("request-hello", .init(id: 1, call: .hello(Hello(client: Software(name: "wex-ios", version: "0.1.0"))))),
             ("request-block-list", .init(id: 2, call: .blockList)),
             ("request-block-create", .init(id: 3, call: .blockCreate(BlockCreate(cwd: "/home/me", env: ["LANG": "en_US.UTF-8"], cols: 80, rows: 24)))),
-            ("request-block-attach", .init(id: 4, call: .blockAttach(BlockRef(block: block)))),
+            ("request-block-attach", .init(id: 4, call: .blockAttach(BlockAttach(block: block, size: TerminalSize(cols: 46, rows: 30, cellWidthPx: 17, cellHeightPx: 36))))),
         ]
         for (name, request) in cases {
             let expected = try Fixtures.canonicalJSON(try Fixtures.data("control/\(name).json"))

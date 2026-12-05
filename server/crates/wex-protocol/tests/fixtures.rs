@@ -79,7 +79,15 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             "request-block-attach",
             v(&Request {
                 id: 4,
-                call: Call::BlockAttach(BlockRef { block: block() }),
+                call: Call::BlockAttach(BlockAttach {
+                    block: block(),
+                    size: Some(TerminalSize {
+                        cols: 46,
+                        rows: 30,
+                        cell_width_px: 17,
+                        cell_height_px: 36,
+                    }),
+                }),
             }),
         ),
         (

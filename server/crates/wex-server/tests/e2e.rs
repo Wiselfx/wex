@@ -138,10 +138,11 @@ struct Data {
 
 impl Data {
     async fn attach(addr: SocketAddr, control: &mut Control, block: &str) -> Self {
-        let r = control
-            .call("block.attach", json!({"block": block}))
-            .await
-            .unwrap();
+        Self::attach_with(addr, control, json!({"block": block})).await
+    }
+
+    async fn attach_with(addr: SocketAddr, control: &mut Control, params: Value) -> Self {
+        let r = control.call("block.attach", params).await.unwrap();
         let url = format!(
             "ws://{addr}{}?ticket={}",
             r["path"].as_str().unwrap(),
@@ -239,6 +240,30 @@ async fn hello_is_required_and_revisions_are_checked() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn attach_with_size_snapshots_at_that_size() {
+    let (addr, _app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let info = c
+        .call("block.create", json!({"cols": 80, "rows": 24}))
+        .await
+        .unwrap();
+    let block = info["id"].as_str().unwrap().to_owned();
+    let size = json!({"cols": 50, "rows": 20, "cell_width_px": 17, "cell_height_px": 36});
+    let mut d = Data::attach_with(addr, &mut c, json!({"block": block, "size": size})).await;
+    d.until("first snapshot", Duration::from_secs(10), |_| true)
+        .await;
+    // The very first snapshot already has the client's width, so history streams intact.
+    let term = d.mirror.terminal().unwrap();
+    assert_eq!((term.cols().unwrap(), term.rows().unwrap()), (50, 20));
+    assert_eq!(d.snapshots, 1);
+    let r = c
+        .call("block.attach", json!({"block": block, "size": {"cols": 0, "rows": 20, "cell_width_px": 1, "cell_height_px": 1}}))
+        .await;
+    assert_eq!(r.unwrap_err()["code"], "bad_request");
+}
+
+#[tokio::test]
 async fn shell_session_round_trip() {
     let (addr, app) = start_server().await;
     let mut c = Control::connect(addr).await;

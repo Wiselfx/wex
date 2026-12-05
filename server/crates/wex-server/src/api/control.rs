@@ -18,7 +18,7 @@ use wex_protocol::{
     },
 };
 
-use crate::{App, host::HostError};
+use crate::{App, block::BlockCmd, host::HostError};
 
 pub async fn upgrade(ws: WebSocketUpgrade, State(app): State<Arc<App>>) -> HttpResponse {
     ws.protocols([CONTROL_SUBPROTOCOL])
@@ -146,13 +146,27 @@ fn handle(
             Err(e) => host_error(id, e),
         },
         Call::BlockAttach(r) => match app.host.get(r.block) {
-            Ok(h) => Response::ok(
-                id,
-                &AttachResult {
-                    ticket: app.tickets.issue(h.id),
-                    path: DATA_PATH.into(),
-                },
-            ),
+            Ok(h) => {
+                if let Some(size) = r.size {
+                    if size.cols == 0 || size.rows == 0 {
+                        return Response::err(id, ErrorCode::BadRequest, "size must be nonzero");
+                    }
+                    // Queued ahead of the data socket's attach, so the snapshot has this size.
+                    h.send(BlockCmd::Resize {
+                        cols: size.cols,
+                        rows: size.rows,
+                        cell_width_px: size.cell_width_px,
+                        cell_height_px: size.cell_height_px,
+                    });
+                }
+                Response::ok(
+                    id,
+                    &AttachResult {
+                        ticket: app.tickets.issue(h.id),
+                        path: DATA_PATH.into(),
+                    },
+                )
+            }
             Err(e) => host_error(id, e),
         },
     };

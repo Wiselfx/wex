@@ -27,7 +27,13 @@ than its own, or that can't decode its snapshot format.
 | `block.get` | `block` | `BlockInfo` |
 | `block.create` | `command[]?`, `cwd?`, `env{}?`, `cols`, `rows` | `BlockInfo` |
 | `block.close` | `block` | `{}` |
-| `block.attach` | `block` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
+| `block.attach` | `block`, `size?{cols, rows, cell_width_px, cell_height_px}` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
+
+Always send `size` with `block.attach` when the client knows it. The server resizes the
+block first, so the snapshot is taken at the client's width. libghostty can't apply history
+pages to a terminal whose width changed after the snapshot's `READY` point. If the width
+changes while history is still streaming (a rotation, another client), the client keeps the
+live screen, ignores the rest of that snapshot and sends `Resync`.
 
 Events are notify-then-fetch: `block.created`, `block.updated` (title, directory or size;
 fetch with `block.get`), `block.exited {exit_code}`, `block.closed`. `seq` increases by one

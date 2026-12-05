@@ -51,6 +51,9 @@ public final class Terminal {
     public var rows: UInt16 { value(of: GHOSTTY_TERMINAL_DATA_ROWS, as: UInt16.self) ?? 0 }
     public var cursorX: UInt16 { value(of: GHOSTTY_TERMINAL_DATA_CURSOR_X, as: UInt16.self) ?? 0 }
     public var cursorY: UInt16 { value(of: GHOSTTY_TERMINAL_DATA_CURSOR_Y, as: UInt16.self) ?? 0 }
+    /// Screen size in pixels, as last given to ``resize(cols:rows:cellWidthPx:cellHeightPx:)``.
+    public var widthPx: UInt32 { value(of: GHOSTTY_TERMINAL_DATA_WIDTH_PX, as: UInt32.self) ?? 0 }
+    public var heightPx: UInt32 { value(of: GHOSTTY_TERMINAL_DATA_HEIGHT_PX, as: UInt32.self) ?? 0 }
     public var scrollbackRows: Int { value(of: GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, as: Int.self) ?? 0 }
 
     /// The title set by the program (OSC 0/2), or empty.

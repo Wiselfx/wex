@@ -39,7 +39,7 @@ pub enum Call {
     BlockClose(BlockRef),
     /// Returns a one-time ticket for opening the block's data socket.
     #[serde(rename = "block.attach")]
-    BlockAttach(BlockRef),
+    BlockAttach(BlockAttach),
 }
 
 impl Call {
@@ -91,6 +91,27 @@ pub struct Limits {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockRef {
     pub block: BlockId,
+}
+
+/// Attach to a block, optionally resizing it first.
+///
+/// Give the client's size whenever it is known: the server resizes before taking the
+/// snapshot, so the snapshot already has the client's width. (History pages can't be
+/// applied to a terminal whose width changed after READY, so resizing later, while history
+/// is still streaming, costs a resync.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockAttach {
+    pub block: BlockId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<TerminalSize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSize {
+    pub cols: u16,
+    pub rows: u16,
+    pub cell_width_px: u32,
+    pub cell_height_px: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

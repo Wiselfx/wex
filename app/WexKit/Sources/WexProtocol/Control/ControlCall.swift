@@ -6,7 +6,7 @@ public enum ControlCall: Hashable, Sendable {
     case blockCreate(BlockCreate)
     case blockClose(BlockRef)
     /// Returns a one-time ticket for the block's data socket.
-    case blockAttach(BlockRef)
+    case blockAttach(BlockAttach)
 
     public var method: String {
         switch self {

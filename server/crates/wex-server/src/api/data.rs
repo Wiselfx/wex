@@ -154,7 +154,8 @@ async fn send(socket: &mut WebSocket, frame: &ServerFrame) -> Result<(), axum::E
     socket.send(Message::Binary(frame.encode().into())).await
 }
 
-fn deflate(bytes: &[u8]) -> Vec<u8> {
+/// Compresses one snapshot chunk as a standalone raw DEFLATE stream (`Compression::Deflate`).
+pub fn deflate(bytes: &[u8]) -> Vec<u8> {
     let mut z = DeflateEncoder::new(Vec::with_capacity(bytes.len() / 4), Level::fast());
     // Writing to a Vec cannot fail.
     let _ = z.write_all(bytes);
