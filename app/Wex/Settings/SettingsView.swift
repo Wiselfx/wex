@@ -11,6 +11,20 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    Picker("Color Scheme", selection: $settings.colorScheme) {
+                        Text("System").tag(AppColorScheme.system)
+                        Text("Light").tag(AppColorScheme.light)
+                        Text("Dark").tag(AppColorScheme.dark)
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Tint with Theme", isOn: $settings.tintsWithTheme)
+                } header: {
+                    Text("Appearance")
+                } footer: {
+                    Text("Tint with Theme: buttons and controls take the terminal theme's cursor color.")
+                }
+
+                Section {
                     Picker("Font", selection: $settings.fontFamily) {
                         ForEach(TerminalFontFamily.allCases) { family in
                             Text(family.name).tag(family)
@@ -37,10 +51,11 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Light Appearance") { themeLabel(settings.lightTheme) }
                     }
+                    Toggle("Improve Text Contrast", isOn: $settings.improvesContrast)
                 } header: {
                     Text("Theme")
                 } footer: {
-                    Text("The terminal follows the system appearance.")
+                    Text("The terminal uses the theme for the current appearance. Improve Text Contrast: text too close in color to its background is lightened or darkened until legible.")
                 }
 
                 Section("Cursor") {
@@ -54,6 +69,13 @@ struct SettingsView: View {
                         Text("Program's Choice").tag(TerminalPreferences.CursorBlink.program)
                         Text("On").tag(TerminalPreferences.CursorBlink.on)
                         Text("Off").tag(TerminalPreferences.CursorBlink.off)
+                    }
+                    if settings.cursorBlink != .off {
+                        Picker("Blink Speed", selection: $settings.cursorBlinkSpeed) {
+                            Text("Slow").tag(TerminalPreferences.BlinkSpeed.slow)
+                            Text("Normal").tag(TerminalPreferences.BlinkSpeed.normal)
+                            Text("Fast").tag(TerminalPreferences.BlinkSpeed.fast)
+                        }
                     }
                 }
 

@@ -17,6 +17,7 @@ struct WexApp: App {
         WindowGroup {
             HostListView(incoming: $incoming)
                 .onOpenURL { url in incoming = HostLink(url) }
+                .modifier(AppAppearance(settings: settings))
                 .environment(hosts)
                 .environment(tailnet)
                 .environment(settings)

@@ -36,6 +36,7 @@ final class TerminalUIView: UIView {
     var preferences = TerminalPreferences() {
         didSet {
             guard preferences != oldValue else { return }
+            if preferences.minimumContrast != oldValue.minimumContrast { contentChanged() }
             cursorAppearanceChanged()
             if preferences.autocorrects != oldValue.autocorrects {
                 forgetTyped()
@@ -95,7 +96,6 @@ final class TerminalUIView: UIView {
     /// terminal does not keep the display link running.
     private var blinkTimer: Timer?
     private var cursorBlinkOn = true
-    static let blinkInterval: TimeInterval = 0.6
 
     // Selection state (see TerminalUIView+Selection.swift).
     var selectionAnchor: SelectionBounds?
@@ -325,7 +325,7 @@ final class TerminalUIView: UIView {
             extendsVertically: boundTerminal?.isAlternateScreen ?? false
         )
         renderer.draw(
-            FrameLayout(rows: drawn, columns: columns, colors: colors, cursor: cursor),
+            FrameLayout(rows: drawn, columns: columns, colors: colors, cursor: cursor, minimumContrast: preferences.minimumContrast),
             in: metalLayer, shift: SIMD2(originX, originY), margins: margins
         )
         updateSelectionHandles()
@@ -358,7 +358,7 @@ final class TerminalUIView: UIView {
         blinkTimer?.invalidate()
         blinkTimer = nil
         guard let cursor = shownCursor, cursor.blinking, cursor.visible, window != nil else { return }
-        let timer = Timer(timeInterval: Self.blinkInterval, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: preferences.blinkSpeed.interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.cursorBlinkOn.toggle()

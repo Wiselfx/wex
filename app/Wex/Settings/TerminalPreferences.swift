@@ -29,6 +29,21 @@ struct TerminalPreferences: Equatable {
         var id: Self { self }
     }
 
+    enum BlinkSpeed: String, CaseIterable, Identifiable {
+        case slow, normal, fast
+
+        var id: Self { self }
+
+        /// Seconds the cursor stays on, and off.
+        var interval: Double {
+            switch self {
+            case .slow: 0.9
+            case .normal: 0.6
+            case .fast: 0.35
+            }
+        }
+    }
+
     var cursorStyle = CursorStyle.program
     var cursorBlink = CursorBlink.program
     /// Pixels instead of whole lines through history.
@@ -36,6 +51,9 @@ struct TerminalPreferences: Equatable {
     var opensKeyboardOnTap = true
     var copiesOnSelect = false
     var autocorrects = false
+    var blinkSpeed = BlinkSpeed.normal
+    /// Minimum WCAG contrast of text against its background; 1 leaves colors as they are.
+    var minimumContrast: Double = 1
     /// Hardware keyboards.
     var keyRepeat = KeyRepeat()
 

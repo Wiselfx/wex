@@ -103,6 +103,25 @@ final class TerminalSettings {
         )
     }
 
+    var cursorBlinkSpeed: TerminalPreferences.BlinkSpeed {
+        didSet { defaults.set(cursorBlinkSpeed.rawValue, forKey: Key.cursorBlinkSpeed) }
+    }
+
+    /// Text too close in color to its background is made legible.
+    var improvesContrast: Bool {
+        didSet { defaults.set(improvesContrast, forKey: Key.improvesContrast) }
+    }
+
+    /// The app's appearance: the system's, or always light or dark.
+    var colorScheme: AppColorScheme {
+        didSet { defaults.set(colorScheme.rawValue, forKey: Key.colorScheme) }
+    }
+
+    /// Controls take the theme's accent color.
+    var tintsWithTheme: Bool {
+        didSet { defaults.set(tintsWithTheme, forKey: Key.tintsWithTheme) }
+    }
+
     /// Theme names for each system appearance.
     var darkTheme: String {
         didSet { defaults.set(darkTheme, forKey: Key.darkTheme) }
@@ -150,7 +169,8 @@ final class TerminalSettings {
         TerminalPreferences(
             cursorStyle: cursorStyle, cursorBlink: cursorBlink, smoothScrolling: smoothScrolling,
             opensKeyboardOnTap: opensKeyboardOnTap, copiesOnSelect: copiesOnSelect,
-            autocorrects: autocorrects, keyRepeat: keyRepeat
+            autocorrects: autocorrects, keyRepeat: keyRepeat, blinkSpeed: cursorBlinkSpeed,
+            minimumContrast: improvesContrast ? 3 : 1
         )
     }
 
@@ -175,6 +195,10 @@ final class TerminalSettings {
         static let joystickHorizontalInterval = "keyboard.joystickHorizontalInterval"
         static let keyBarSymbols = "keyboard.keyBarSymbols"
         static let keyBarLayout = "keyboard.keyBarLayout"
+        static let cursorBlinkSpeed = "terminal.cursorBlinkSpeed"
+        static let improvesContrast = "terminal.improvesContrast"
+        static let colorScheme = "appearance.colorScheme"
+        static let tintsWithTheme = "appearance.tintsWithTheme"
         static let darkTheme = "theme.dark"
         static let lightTheme = "theme.light"
         static let importedThemes = "theme.imported"
@@ -214,6 +238,10 @@ final class TerminalSettings {
         keyBarSymbols = defaults.bool(forKey: Key.keyBarSymbols)
         keyBarLayout = (defaults.data(forKey: Key.keyBarLayout)
             .flatMap { try? JSONDecoder().decode(KeyBarLayout.self, from: $0) } ?? .standard).normalized()
+        cursorBlinkSpeed = defaults.string(forKey: Key.cursorBlinkSpeed).flatMap(TerminalPreferences.BlinkSpeed.init) ?? .normal
+        improvesContrast = defaults.bool(forKey: Key.improvesContrast)
+        colorScheme = defaults.string(forKey: Key.colorScheme).flatMap(AppColorScheme.init) ?? .system
+        tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name
         lightTheme = defaults.string(forKey: Key.lightTheme) ?? TerminalTheme.wexLight.name
         importedThemes = defaults.dictionary(forKey: Key.importedThemes) as? [String: String] ?? [:]

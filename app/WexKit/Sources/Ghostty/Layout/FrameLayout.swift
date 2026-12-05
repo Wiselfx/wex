@@ -16,9 +16,16 @@ public struct FrameLayout: Hashable, Sendable {
     public var cursorGlyph: CellGlyph?
 
     static let faintOpacity: Float = 0.55
+    private var minimumContrast: Double = 1
 
-    public init(rows renderRows: [RenderRow], columns: Int, colors: RenderColors, cursor renderCursor: RenderCursor) {
+    /// `minimumContrast` above 1: text colors too close to their background are pushed
+    /// toward black or white until they reach that WCAG ratio.
+    public init(
+        rows renderRows: [RenderRow], columns: Int, colors: RenderColors, cursor renderCursor: RenderCursor,
+        minimumContrast: Double = 1
+    ) {
         self.columns = columns
+        self.minimumContrast = minimumContrast
         self.rows = renderRows.count
         background = colors.background
         for row in renderRows {
@@ -30,7 +37,10 @@ public struct FrameLayout: Hashable, Sendable {
     private mutating func add(_ row: RenderRow, colors: RenderColors) {
         var run: CellRect?
         for (column, cell) in row.cells.enumerated() {
-            let (foreground, background) = Self.colors(of: cell, in: colors)
+            var (foreground, background) = Self.colors(of: cell, in: colors)
+            if minimumContrast > 1 {
+                foreground = foreground.ensuringContrast(minimumContrast, against: background ?? colors.background)
+            }
             if let background {
                 if var current = run, current.color == background, current.column + current.columns == column {
                     current.columns += 1
