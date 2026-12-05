@@ -32,6 +32,9 @@ final class TerminalSession {
     private(set) var downloading: String?
     /// A downloaded file to show in Quick Look.
     var preview: URL?
+    /// A clipboard paste waiting for confirmation: it has line breaks and the program
+    /// cannot tell pasted text from typed text, so each line could run as a command.
+    var unsafePaste: String?
     /// The last download failure, for an alert.
     var downloadError: String?
     @ObservationIgnored private var download: Task<Void, Never>?
@@ -150,6 +153,24 @@ final class TerminalSession {
             press.text = ""
         }
         send(keys?.encode(press, for: mirror.terminal) ?? Array(press.text.utf8))
+    }
+
+    /// Pastes clipboard text, or holds it in ``unsafePaste`` for confirmation when it has
+    /// line breaks and bracketed paste is off.
+    func pasteClipboard(_ text: String) {
+        let bracketed = mirror.terminal?.decMode(2004) ?? false
+        if !bracketed, text.contains(where: \.isNewline) {
+            unsafePaste = text
+        } else {
+            paste(text)
+        }
+    }
+
+    /// Sends the paste ``pasteClipboard(_:)`` held.
+    func confirmUnsafePaste() {
+        guard let text = unsafePaste else { return }
+        unsafePaste = nil
+        paste(text)
     }
 
     /// Pastes text the way the program asked for (bracketed or not), with control bytes

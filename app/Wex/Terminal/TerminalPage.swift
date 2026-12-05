@@ -97,6 +97,12 @@ struct TerminalPage: View {
         } message: {
             Text(session.uploadError ?? "")
         }
+        .alert("Paste Multiple Lines?", isPresented: hasUnsafePaste) {
+            Button("Paste") { session.confirmUnsafePaste() }
+            Button("Cancel", role: .cancel) { session.unsafePaste = nil }
+        } message: {
+            Text("The program reads pasted text as typing, so each of the \(lineCount) lines may run as a command.")
+        }
         .alert("Download Failed", isPresented: hasDownloadError) {
         } message: {
             Text(session.downloadError ?? "")
@@ -131,6 +137,14 @@ struct TerminalPage: View {
                 }
             }
         }
+    }
+
+    private var hasUnsafePaste: Binding<Bool> {
+        Binding { session.unsafePaste != nil } set: { if !$0 { session.unsafePaste = nil } }
+    }
+
+    private var lineCount: Int {
+        (session.unsafePaste ?? "").split(whereSeparator: \.isNewline).count
     }
 
     private var hasDownloadError: Binding<Bool> {
