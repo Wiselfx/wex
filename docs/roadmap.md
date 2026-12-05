@@ -33,6 +33,8 @@ Phases. ✅ done, ⏳ open.
   Backspace), Keep Keyboard Open, hardware key repeat, key bar layout, characters and
   symbols, joystick timing. ✅ Undoable close (`block.undo_close`, Undo banner, ⌘⇧T).
   ✅ Appearance: color scheme, tint with theme, cursor blink speed, improved text contrast.
+  ✅ `wex` command: ls, new, send, capture, wait, close, rename, notify, events over the
+  Unix socket; `block.write`, `block.capture`; `WEX_SOCKET` in blocks.
   ✅ Resize hold: after a full-screen program's resize the last frame stays until its redraw
   (150 ms at most); the old grid stays drawn, cursor line anchored, until the server's size
   arrives.

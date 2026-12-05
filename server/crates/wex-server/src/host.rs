@@ -97,6 +97,7 @@ impl Host {
                     ..Default::default()
                 },
                 shell_integration: self.config.shell_integration.clone(),
+                socket: self.config.socket.clone(),
             },
             self.events.clone(),
         )?;

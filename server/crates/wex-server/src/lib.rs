@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod block;
+pub mod client;
 pub mod config;
 pub mod download;
 pub mod events;

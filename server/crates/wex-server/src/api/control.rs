@@ -13,8 +13,8 @@ use tokio::sync::broadcast::error::RecvError;
 use wex_protocol::{
     API_REVISION, CONTROL_SUBPROTOCOL, DATA_PATH, SNAPSHOT_FORMAT,
     control::{
-        AttachResult, BlockListResult, Call, Empty, ErrorCode, HelloResult, Limits, Request,
-        Response, ServerMessage, Software, UploadResult,
+        AttachResult, BlockListResult, BlockWrite, Call, CaptureResult, Empty, ErrorCode,
+        HelloResult, Limits, Request, Response, ServerMessage, Software, UploadResult,
     },
 };
 
@@ -35,7 +35,7 @@ async fn session(mut socket: WebSocket, app: Arc<App>) {
                     Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_))) => continue,
                     _ => break,
                 };
-                let response = handle(&app, &text, &mut events);
+                let response = handle(&app, &text, &mut events).await;
                 if send(&mut socket, &ServerMessage::Response(response)).await.is_err() {
                     break;
                 }
@@ -67,7 +67,7 @@ async fn send(socket: &mut WebSocket, msg: &ServerMessage) -> Result<(), axum::E
     socket.send(Message::Text(text.into())).await
 }
 
-fn handle(
+async fn handle(
     app: &App,
     text: &str,
     events: &mut Option<tokio::sync::broadcast::Receiver<wex_protocol::control::Event>>,
@@ -162,6 +162,32 @@ fn handle(
                     .collect();
                 h.send(BlockCmd::Rename(name));
                 Response::ok(id, &Empty {})
+            }
+            Err(e) => host_error(id, e),
+        },
+        Call::BlockWrite(r) => match app.host.get(r.block) {
+            Ok(_) if r.data.len() > BlockWrite::MAX => Response::err(
+                id,
+                ErrorCode::BadRequest,
+                format!("data is larger than {} bytes", BlockWrite::MAX),
+            ),
+            Ok(h) => {
+                h.send(BlockCmd::Input(r.data.into_bytes()));
+                Response::ok(id, &Empty {})
+            }
+            Err(e) => host_error(id, e),
+        },
+        Call::BlockCapture(r) => match app.host.get(r.block) {
+            Ok(h) => {
+                let (reply, text) = tokio::sync::oneshot::channel();
+                h.send(BlockCmd::Capture {
+                    lines: r.lines,
+                    reply,
+                });
+                match text.await {
+                    Ok(text) => Response::ok(id, &CaptureResult { text }),
+                    Err(_) => Response::err(id, ErrorCode::NotFound, "block closed"),
+                }
             }
             Err(e) => host_error(id, e),
         },

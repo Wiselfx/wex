@@ -58,6 +58,25 @@ Default listeners: `tcp://127.0.0.1:7650` and `unix://$XDG_STATE_HOME/wex/server
 Without Go: `cargo build -p wex-server --no-default-features` builds a server without
 `--tailnet`.
 
+### `wex` command
+
+`target/release/wex` drives the running server over its Unix socket (`$WEX_SOCKET`, set
+in every block, else the default socket). `-b BLOCK` takes a full ID, the start of one
+(4 characters or more), or a name; inside a block it defaults to that block
+(`$WEX_BLOCK`).
+
+| Command | Effect |
+|---|---|
+| `wex ls [--json]` | Blocks: ID, state, name, directory, listening ports. |
+| `wex new [--name N] [--cwd DIR] [--wait] [-- COMMAND...]` | Starts a block (default: login shell) in the current directory. Prints its ID. `--wait`: exits with the program's status. |
+| `wex send [-b BLOCK] [-r] TEXT...` | Types TEXT. `-r`: then Return. |
+| `wex capture [-b BLOCK] [-n N]` | Prints history and screen as plain text; `-n`: last N lines. |
+| `wex wait [-b BLOCK] [--timeout S]` | Waits for the program to exit; exits with its status (124 on timeout). |
+| `wex close [-b BLOCK]` | Ends the block. |
+| `wex rename [-b BLOCK] NAME` | Names the block. |
+| `wex notify TITLE [BODY]` | Notification on devices following the block (OSC 777 to the terminal). |
+| `wex events` | Server events as JSON lines. |
+
 ## Tailnet
 
 `--tailnet` embeds a Tailscale node (libtailscale). The node is a device of its own on the

@@ -85,6 +85,11 @@ pub enum BlockCmd {
     Resync(u64),
     Detach(u64),
     Rename(String),
+    /// Replies with the block's plain text, the last `lines` lines when set.
+    Capture {
+        lines: Option<u32>,
+        reply: tokio::sync::oneshot::Sender<String>,
+    },
     Close,
 }
 
@@ -103,6 +108,8 @@ pub struct SpawnSpec {
     pub engine: EngineConfig,
     /// Used for the login shell (empty `command`).
     pub shell_integration: Option<crate::shell::ShellIntegration>,
+    /// `WEX_SOCKET` in the block's environment.
+    pub socket: Option<std::path::PathBuf>,
 }
 
 /// Cheap, cloneable handle to a running block.
@@ -156,6 +163,9 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
     cmd.env("TERM_PROGRAM", "wex");
     cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
     cmd.env("WEX_BLOCK", spec.id.to_string());
+    if let Some(socket) = &spec.socket {
+        cmd.env("WEX_SOCKET", socket);
+    }
     for (k, v) in &spec.env {
         cmd.env(k, v);
     }
@@ -449,6 +459,10 @@ impl Actor {
                 }
             }
             BlockCmd::Detach(id) => self.subs.retain(|s| s.sub.id != id),
+            BlockCmd::Capture { lines, reply } => {
+                let text = self.engine.plain_text().unwrap_or_default();
+                let _ = reply.send(last_lines(&text, lines));
+            }
             BlockCmd::Close => {
                 let _ = self.killer.kill();
                 self.closing = true;
@@ -623,4 +637,40 @@ fn unix_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+/// `text` with a trailing newline, cut to its last `lines` lines when set.
+fn last_lines(text: &str, lines: Option<u32>) -> String {
+    let text = text.trim_end_matches('\n');
+    if text.is_empty() {
+        return String::new();
+    }
+    let start = match lines {
+        Some(n) => text
+            .rmatch_indices('\n')
+            .nth(n.saturating_sub(1) as usize)
+            .map_or(0, |(i, _)| i + 1),
+        None => 0,
+    };
+    let start = if lines == Some(0) { text.len() } else { start };
+    let mut out = text[start..].to_owned();
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_lines;
+
+    #[test]
+    fn captures_keep_the_last_lines() {
+        let text = "a\nb\nc\n\n";
+        assert_eq!(last_lines(text, None), "a\nb\nc\n");
+        assert_eq!(last_lines(text, Some(2)), "b\nc\n");
+        assert_eq!(last_lines(text, Some(1)), "c\n");
+        assert_eq!(last_lines(text, Some(9)), "a\nb\nc\n");
+        assert_eq!(last_lines(text, Some(0)), "");
+        assert_eq!(last_lines("", Some(3)), "");
+    }
 }

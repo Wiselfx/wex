@@ -274,6 +274,35 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             }),
         ),
         (
+            "request-block-write",
+            v(&Request {
+                id: 15,
+                call: Call::BlockWrite(BlockWrite {
+                    block: block(),
+                    data: "make test\r".into(),
+                }),
+            }),
+        ),
+        (
+            "request-block-capture",
+            v(&Request {
+                id: 16,
+                call: Call::BlockCapture(BlockCapture {
+                    block: block(),
+                    lines: Some(50),
+                }),
+            }),
+        ),
+        (
+            "response-block-capture",
+            v(&ServerMessage::Response(Response::ok(
+                16,
+                &CaptureResult {
+                    text: "$ make test\nok\n$\n".into(),
+                },
+            ))),
+        ),
+        (
             "event-block-updated",
             v(&ServerMessage::Event(Event {
                 seq: 19,

@@ -26,11 +26,9 @@ wex-tailnet = { version = "0.1.0", path = "../wex-tailnet", optional = true }
 tokio-rustls = { version = "0.26", optional = true }
 qrcode = { version = "0.15.0", default-features = false }
 tokio-util = { version = "0.7.20", features = ["io"] }
+tokio-tungstenite = "0.30.0"
 
 [features]
 default = ["tailnet"]
 # Embedded Tailscale node (--tailnet). Requires Go at build time.
 tailnet = ["dep:wex-tailnet", "dep:tokio-rustls"]
-
-[dev-dependencies]
-tokio-tungstenite = "0.30.0"

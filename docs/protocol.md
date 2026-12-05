@@ -35,6 +35,8 @@ snapshot format.
 | `block.rename` | `block`, `name` (empty: none; control characters removed, 100 max) | `{}` |
 | `block.upload` | `block`, `name`, `size` (exact bytes, 1 GiB max) | `ticket`, `url`, `path` |
 | `block.download` | `block`, `path`, `if_none_match?` | `path`, `name`, `size`, `modified_ms`, `version`, `not_modified?`, `ticket?`, `url?` |
+| `block.write` | `block`, `data` (UTF-8, 64 KiB max), typed as by a keyboard | `{}` |
+| `block.capture` | `block`, `lines?` (the last N only) | `text`: plain text of history and screen, trailing blanks trimmed |
 | `block.attach` | `block`, `size?{cols, rows, cell_width_px, cell_height_px}` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
 
 `size` in `block.attach`: the server resizes the block before taking the snapshot, so the

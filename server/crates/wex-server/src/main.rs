@@ -188,6 +188,10 @@ async fn run() -> anyhow::Result<()> {
         max_blocks: args.max_blocks,
         scrollback_bytes: args.scrollback_mib * 1024 * 1024,
         default_command: args.command.clone(),
+        socket: listen.iter().find_map(|l| match l {
+            Listen::Unix(path) => Some(path.clone()),
+            Listen::Tcp(_) => None,
+        }),
         ..Config::default()
     });
     let routes = router(app.clone());

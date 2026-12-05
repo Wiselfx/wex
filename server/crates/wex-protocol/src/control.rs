@@ -52,6 +52,12 @@ pub enum Call {
     /// Reserves a download of a file a block names; see [`DownloadResult`].
     #[serde(rename = "block.download")]
     BlockDownload(BlockDownload),
+    /// Types `data` into the block, as a client's keyboard would.
+    #[serde(rename = "block.write")]
+    BlockWrite(BlockWrite),
+    /// The block's text, history and screen; see [`CaptureResult`].
+    #[serde(rename = "block.capture")]
+    BlockCapture(BlockCapture),
 }
 
 impl Call {
@@ -67,6 +73,8 @@ impl Call {
             Call::BlockRename(_) => "block.rename",
             Call::BlockUpload(_) => "block.upload",
             Call::BlockDownload(_) => "block.download",
+            Call::BlockWrite(_) => "block.write",
+            Call::BlockCapture(_) => "block.capture",
         }
     }
 }
@@ -280,6 +288,31 @@ pub struct UploadResult {
     pub url: String,
     /// Absolute path of the file on the server once the PUT succeeds.
     pub path: String,
+}
+
+/// At most [`BlockWrite::MAX`] bytes of UTF-8.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockWrite {
+    pub block: BlockId,
+    pub data: String,
+}
+
+impl BlockWrite {
+    pub const MAX: usize = 64 * 1024;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockCapture {
+    pub block: BlockId,
+    /// Only the last this many lines. Absent: all of history and the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u32>,
+}
+
+/// Plain text, no styles; trailing blanks trimmed; lines end with `\n`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptureResult {
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

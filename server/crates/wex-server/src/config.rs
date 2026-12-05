@@ -12,6 +12,8 @@ pub struct Config {
     pub shell_integration: Option<crate::shell::ShellIntegration>,
     /// Size of record-aligned history chunks sent after the snapshot head.
     pub snapshot_chunk_bytes: usize,
+    /// The server's Unix socket, given to blocks as `WEX_SOCKET` for the `wex` command.
+    pub socket: Option<std::path::PathBuf>,
 }
 
 impl Default for Config {
@@ -23,6 +25,7 @@ impl Default for Config {
             shell_integration: None,
             uploads_dir: std::env::temp_dir().join("wex-uploads"),
             snapshot_chunk_bytes: 256 * 1024,
+            socket: None,
         }
     }
 }
