@@ -49,6 +49,9 @@ final class TerminalUIView: UIView {
     }
     /// A pinch ended at this font size.
     var onFontSize: ((CGFloat) -> Void)?
+    /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.
+    var onSwitchBlock: ((BlockSwitch) -> Void)?
+    private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
     private var pinchStartSize: CGFloat?
     /// Space kept around the grid, in points. Leftover width is split evenly.
     static let padding = UIEdgeInsets(top: 2, left: 4, bottom: 0, right: 4)
@@ -106,7 +109,15 @@ final class TerminalUIView: UIView {
         }
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(selectText(_:))))
-        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
+        addGestureRecognizer(pinch)
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            swipe.direction = direction
+            swipe.numberOfTouchesRequired = 2
+            swipe.delegate = self
+            addGestureRecognizer(swipe)
+        }
+        pinch.delegate = self
         addInteraction(editMenu)
         // Two fingers pinch the font size; only one finger scrolls.
         scrollSurface.panGestureRecognizer.maximumNumberOfTouches = 1
@@ -454,7 +465,37 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Increase Font Size"), action: #selector(increaseFontSize), input: "=", modifierFlags: .command, attributes: .hidden),
             UIKeyCommand(title: String(localized: "Decrease Font Size"), action: #selector(decreaseFontSize), input: "-", modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Reset Font Size"), action: #selector(resetFontSize), input: "0", modifierFlags: .command),
-        ]
+            UIKeyCommand(title: String(localized: "Previous Terminal"), action: #selector(previousBlock), input: "[", modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Previous Terminal"), action: #selector(previousBlock), input: "[", modifierFlags: [.command, .shift], attributes: .hidden),
+            UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: [.command, .shift], attributes: .hidden),
+        ] + (1...9).map { n in
+            UIKeyCommand(
+                title: n == 9 ? String(localized: "Last Terminal") : String(localized: "Terminal \(n)"),
+                action: #selector(goToBlock(_:)), input: String(n), modifierFlags: .command
+            )
+        }
+    }
+
+    // MARK: Switching blocks
+
+    @objc private func previousBlock() { onSwitchBlock?(.offset(-1)) }
+    @objc private func nextBlock() { onSwitchBlock?(.offset(1)) }
+
+    @objc private func goToBlock(_ command: UIKeyCommand) {
+        guard let n = command.input.flatMap(Int.init) else { return }
+        onSwitchBlock?(.index(n == 9 ? .max : n - 1))
+    }
+
+    /// Fingers moving left show the next block. A swipe that began as a pinch keeps the font.
+    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        if let start = pinchStartSize {
+            pinch.isEnabled = false
+            pinch.isEnabled = true
+            setFontSize(start)
+            pinchStartSize = nil
+        }
+        onSwitchBlock?(.offset(gesture.direction == .left ? 1 : -1))
     }
 
     @objc private func increaseFontSize() { changeFontSize(to: font.size + 1) }
@@ -543,5 +584,16 @@ final class TerminalUIView: UIView {
         if !unhandled.isEmpty {
             super.pressesBegan(unhandled, with: event)
         }
+    }
+}
+
+extension TerminalUIView: UIGestureRecognizerDelegate {
+    /// Pinch and two-finger swipe both start on two fingers; whichever the motion matches wins.
+    func gestureRecognizer(
+        _ gesture: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        (gesture is UIPinchGestureRecognizer && other is UISwipeGestureRecognizer)
+            || (gesture is UISwipeGestureRecognizer && other is UIPinchGestureRecognizer)
     }
 }

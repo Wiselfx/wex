@@ -434,6 +434,14 @@ mod tests {
     #[test]
     fn reports_activity_notifications_and_bell() {
         let mut e = Engine::new(&EngineConfig::default()).unwrap();
+        // Programs such as Claude Code report status only when the query is answered.
+        let fx = e.feed(b"\x1b]7501;?\x1b\\");
+        assert!(
+            fx.replies
+                .starts_with(b"\x1b]7501;?:states=idle,working,done,blocked,error"),
+            "{:?}",
+            String::from_utf8_lossy(&fx.replies)
+        );
         // "V2FpdGluZw==" is "Waiting".
         let fx = e.feed(
             b"\x1b]7501;state=blocked:kind=permission:app=claude-code:msg=V2FpdGluZw==\x1b\\",

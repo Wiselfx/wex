@@ -1,8 +1,8 @@
 import SwiftUI
 import WexProtocol
 
-/// The mark of the program running in a block: a brand mark (Simple Icons, CC0) for known
-/// tools and coding agents, a letter for agents without one, a symbol otherwise.
+/// The mark of the program running in a block: a brand mark (Simple Icons) for known tools
+/// and coding agents, a letter for agents without one, a symbol otherwise.
 struct ProgramIcon: View {
     let block: BlockInfo
     var size: CGFloat = 22
@@ -48,34 +48,36 @@ struct ProgramIcon: View {
 
     private static let marks: [String: Mark] = {
         var m: [String: Mark] = [:]
+        for (asset, color, names) in ProgramMarks.assets {
+            for name in names.split(separator: " ") { m[name.lowercased()] = .asset(asset, color) }
+        }
         func add(_ names: [String], _ mark: Mark) { for n in names { m[n] = mark } }
-        add(["claude", "claude-code"], .asset("claude", 0xD97757))
-        add(["codex", "codex-cli"], .asset("openai", nil))
-        add(["gemini", "gemini-cli"], .asset("googlegemini", 0x8E75B2))
-        add(["cursor-agent", "cursor"], .asset("cursor", nil))
-        add(["ollama"], .asset("ollama", nil))
+        // Coding agents without a mark in the set.
         add(["pi"], .letter("π"))
         add(["opencode"], .letter("O"))
         add(["aider"], .letter("A"))
         add(["amp"], .letter("A"))
         add(["goose"], .letter("G"))
         add(["crush"], .letter("C"))
-        add(["nvim", "neovim"], .asset("neovim", 0x57A143))
-        add(["vim", "vi", "view"], .asset("vim", 0x019733))
-        add(["python", "python3", "ipython", "uv"], .asset("python", 0x3776AB))
-        add(["node", "npm", "npx", "pnpm", "yarn"], .asset("nodedotjs", 0x5FA04E))
-        add(["cargo", "rustc", "rustup"], .asset("rust", nil))
-        add(["docker", "docker-compose"], .asset("docker", 0x2496ED))
-        add(["git", "lazygit", "tig"], .asset("git", 0xF05032))
-        add(["gh"], .asset("github", nil))
-        add(["go"], .asset("go", 0x00ADD8))
-        add(["htop"], .asset("htop", nil))
-        add(["btop", "top", "glances"], .symbol("chart.bar.xaxis"))
-        add(["ssh", "mosh", "mosh-client"], .symbol("network"))
-        add(["less", "more", "man", "bat"], .symbol("doc.text"))
-        add(["make", "just", "ninja", "cmake"], .symbol("hammer"))
-        add(["tmux", "zellij", "screen"], .symbol("rectangle.split.2x2"))
-        add(["bash", "zsh", "fish", "sh", "dash", "nu", "elvish", "xonsh", "login"], .symbol("apple.terminal"))
+        add(["droid"], .letter("D"))
+        add(["kiro", "kiro-cli"], .letter("K"))
+        add(["kimi"], .letter("K"))
+        add(["grok"], .letter("X"))
+        add(["qwen"], .letter("Q"))
+        add(["junie"], .letter("J"))
+        // Tools: SF Symbols.
+        add(["btop", "top", "glances", "bottom", "btm"], .symbol("chart.bar.xaxis"))
+        add(["ssh", "mosh", "mosh-client", "et"], .symbol("network"))
+        add(["less", "more", "man", "bat", "glow"], .symbol("doc.text"))
+        add(["tail", "journalctl", "lnav"], .symbol("text.alignleft"))
+        add(["just", "ninja", "cmake", "task"], .symbol("hammer"))
+        add(["zellij", "screen"], .symbol("rectangle.split.2x2"))
+        add(["yazi", "ranger", "lf", "nnn", "mc", "broot"], .symbol("folder"))
+        add(["curl", "wget", "xh", "http"], .symbol("arrow.down.circle"))
+        add(["sleep", "caffeinate"], .symbol("moon.zzz"))
+        add(["nano", "micro", "kak", "emacs"], .symbol("pencil.line"))
+        add(["rsync", "rclone", "scp"], .symbol("arrow.triangle.2.circlepath"))
+        add(["fish", "sh", "dash", "elvish", "xonsh", "login", "ksh", "tcsh"], .symbol("apple.terminal"))
         return m
     }()
 }

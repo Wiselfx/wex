@@ -21,6 +21,10 @@ final class TerminalSession {
     @ObservationIgnored var onActivity: (() -> Void)?
     /// Gives the terminal keyboard focus (set by the view).
     @ObservationIgnored var showKeyboard: (() -> Void)?
+    /// The terminal has keyboard focus (set by the view).
+    @ObservationIgnored var hasKeyboard: (() -> Bool)?
+    /// Another block was asked for (set by the screen).
+    @ObservationIgnored var onSwitchBlock: ((BlockSwitch) -> Void)?
 
     @ObservationIgnored private let link: BlockLink
     @ObservationIgnored private var running: Task<Void, Never>?
