@@ -1,3 +1,4 @@
+import Ghostty
 import SwiftUI
 
 /// SwiftUI host for the UIKit terminal (UIKit is needed for keyboard input and the

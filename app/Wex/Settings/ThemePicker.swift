@@ -104,14 +104,15 @@ private struct ThemeImportView: View {
     }
 
     private func save() {
-        do {
+        do throws(TerminalTheme.ParseError) {
             try settings.importTheme(text, name: name)
             imported(name)
             dismiss()
-        } catch .missing(let key) {
-            error = "Missing \(key)."
-        } catch .badLine(let line) {
-            error = "Line \(line) is not key = value."
+        } catch {
+            switch error {
+            case let .missing(key): self.error = "Missing \(key)."
+            case let .badLine(line): self.error = "Line \(line) is not key = value."
+            }
         }
     }
 }

@@ -1,3 +1,4 @@
+import Ghostty
 import SwiftUI
 import WexProtocol
 
