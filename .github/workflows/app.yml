@@ -170,4 +170,7 @@ jobs:
         if: failure()
         with:
           name: xcodebuild-log
-          path: ${{ runner.temp }}/xcodebuild.log
+          path: |
+            ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/ios-tests.log
+          if-no-files-found: ignore
