@@ -45,7 +45,7 @@ Default listeners: `tcp://127.0.0.1:7650` and `unix://$XDG_STATE_HOME/wex/server
 |---|---|
 | `--listen URL` | Local listener, `tcp://HOST:PORT` (loopback only) or `unix:///PATH`. Repeatable. Replaces the defaults. |
 | `--tailnet HOSTNAME` | Join the tailnet as device HOSTNAME. Serve on it. |
-| `--tailnet-port PORT` | Tailnet port. Default 80. |
+| `--tailnet-port PORT` | Plain HTTP tailnet port. Default 80. HTTPS is always 443. |
 | `--tailnet-dir DIR` | Node state. Default `$XDG_STATE_HOME/wex/tailnet/HOSTNAME`. |
 | `--tailnet-allow LOGIN` | Admit LOGIN in addition to the node owner. Repeatable. |
 | `--tailnet-allow-members` | Admit every tailnet member the tailnet's access rules let through. |
@@ -70,6 +70,13 @@ Login, once per state directory:
   device completes login. Until then tsnet repeats the same URL on stderr.
 
 Once running, the server logs `tailnet: up at http://HOSTNAME.TAILNET.ts.net/`.
+
+HTTPS. Port 443 serves TLS with a certificate for `HOSTNAME.TAILNET.ts.net`, obtained through
+the node (the tailnet's HTTPS certificate feature, Let's Encrypt) and re-requested every 12
+hours. Requires MagicDNS and HTTPS certificates enabled in the tailnet's DNS settings;
+otherwise the server logs `tailnet: HTTPS off` and serves plain HTTP only. When the
+certificate is installed the server logs `tailnet: up at https://HOSTNAME.TAILNET.ts.net/`.
+The certificate name is published in the public Certificate Transparency logs.
 
 Admission. Each tailnet connection is identified through the node's LocalAPI (`whois`)
 before any request is read. Admitted: the login that owns the node, and `--tailnet-allow`

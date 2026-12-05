@@ -28,4 +28,4 @@ Measured on an aarch64 Linux container (10 cores, 3 GB RAM), release builds unle
 The Rust end-to-end test polls at 50 ms intervals; its printed keystroke round trip (~40 ms)
 measures the polling interval, not the server. The Swift figure is authoritative.
 
-Release binary with the embedded Tailscale node: 33 MiB.
+Release binary with the embedded Tailscale node: 36 MiB.

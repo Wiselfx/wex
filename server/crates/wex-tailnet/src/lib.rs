@@ -6,7 +6,7 @@
 //!
 //! - [`Node`]: start, status, listen.
 //! - [`Listener`]: incoming tailnet connections with their remote addresses.
-//! - [`LocalApi`]: `whois` for a connection's remote address.
+//! - [`LocalApi`]: `whois` for a connection's remote address; TLS certificates.
 
 mod ffi;
 mod listener;

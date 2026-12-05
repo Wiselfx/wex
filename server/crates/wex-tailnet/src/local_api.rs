@@ -45,6 +45,8 @@ struct WhoIsUser {
 }
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// Certificate issuance runs an ACME exchange when no valid certificate is cached.
+const CERT_TIMEOUT: Duration = Duration::from_secs(180);
 
 impl LocalApi {
     pub(crate) fn new(addr: String, credential: &str) -> LocalApi {
@@ -57,16 +59,27 @@ impl LocalApi {
     /// Identifies the peer at a tailnet `ip:port`.
     pub async fn whois(&self, remote: &str) -> Result<Peer> {
         let body = self
-            .get(&format!(
-                "/localapi/v0/whois?addr={}",
-                percent_encode(remote)
-            ))
+            .get(
+                &format!("/localapi/v0/whois?addr={}", percent_encode(remote)),
+                TIMEOUT,
+            )
             .await?;
         parse_whois(&body)
     }
 
+    /// TLS certificate for `domain`, one of [`Status::cert_domains`](crate::Status). PEM:
+    /// private key, then certificate chain. tsnet caches the certificate and renews it when a
+    /// third of its lifetime remains.
+    pub async fn cert_pair(&self, domain: &str) -> Result<Vec<u8>> {
+        self.get(
+            &format!("/localapi/v0/cert/{}?type=pair", percent_encode(domain)),
+            CERT_TIMEOUT,
+        )
+        .await
+    }
+
     /// HTTP/1.0 GET: the response body is delimited by connection close, never chunked.
-    async fn get(&self, path: &str) -> Result<Vec<u8>> {
+    async fn get(&self, path: &str, timeout: Duration) -> Result<Vec<u8>> {
         let fail = |message: String| Error {
             op: "localapi",
             message,
@@ -82,7 +95,7 @@ impl LocalApi {
             stream.read_to_end(&mut response).await?;
             std::io::Result::Ok(response)
         };
-        let response = tokio::time::timeout(TIMEOUT, exchange)
+        let response = tokio::time::timeout(timeout, exchange)
             .await
             .map_err(|_| fail("timed out".into()))?
             .map_err(|e| fail(e.to_string()))?;

@@ -27,6 +27,9 @@ pub struct Status {
     pub ips: Vec<String>,
     /// Login name of the user owning this node; `None` for tagged nodes.
     pub owner: Option<String>,
+    /// Domains the node can obtain TLS certificates for. Empty unless the tailnet has HTTPS
+    /// certificates enabled.
+    pub cert_domains: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +43,8 @@ struct Raw {
     /// Go encodes an empty map as null.
     #[serde(default)]
     user: Option<HashMap<String, RawUser>>,
+    #[serde(default)]
+    cert_domains: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +95,7 @@ impl Status {
                 .filter(|n| !n.is_empty()),
             ips: me.and_then(|p| p.tailscale_ips.clone()).unwrap_or_default(),
             owner,
+            cert_domains: raw.cert_domains.unwrap_or_default(),
         })
     }
 }
@@ -111,6 +117,16 @@ mod tests {
         assert_eq!(status.dns_name.as_deref(), Some("wex.tail1234.ts.net"));
         assert_eq!(status.ips.len(), 2);
         assert_eq!(status.owner.as_deref(), Some("someone@example.com"));
+        assert!(status.cert_domains.is_empty());
+    }
+
+    #[test]
+    fn cert_domains() {
+        let json = br#"{"BackendState": "Running", "CertDomains": ["wex.tail1234.ts.net"]}"#;
+        assert_eq!(
+            Status::parse(json).unwrap().cert_domains,
+            ["wex.tail1234.ts.net"]
+        );
     }
 
     #[test]

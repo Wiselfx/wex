@@ -131,10 +131,15 @@ compressed during decode.
 Server listeners: loopback TCP, Unix socket, and with `--tailnet`, an embedded Tailscale node
 (libtailscale) that is its own tailnet device. Non-loopback TCP addresses are refused.
 
+Tailnet ports: plain HTTP (`--tailnet-port`, default 80) and HTTPS on 443. The TLS
+certificate comes from the node's LocalAPI (`cert`, issued through the tailnet), held in a
+rustls certificate resolver and re-requested every 12 hours.
+
 Tailnet admission: for each accepted connection, `whois` on the node's LocalAPI (loopback,
 per-process credential) yields the peer's login. Admitted: the node owner's login and
 `--tailnet-allow` logins; with `--tailnet-allow-members`, every identified peer. Others are
-closed before any request is read. Funnel is never enabled. The auth key is read from a file
+closed before any request is read. Identification, authorization and the TLS handshake run
+in a task per connection with a 10 s limit; the accept loop never waits on a peer. Funnel is never enabled. The auth key is read from a file
 or stdin only.
 
 App side: TailscaleKit, libtailscale at the server's pin, as an in-app node named

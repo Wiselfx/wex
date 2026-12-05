@@ -220,9 +220,10 @@ fn serve_tailnet(
             .map(read_auth_key)
             .transpose()?,
     };
-    let listener = wex_server::tailnet::start(&config)?;
-    let routes = routes.clone();
-    servers.spawn(async move { axum::serve(listener, routes).await });
+    let tailnet = wex_server::tailnet::start(&config)?;
+    let (http, https) = (routes.clone(), routes.clone());
+    servers.spawn(async move { axum::serve(tailnet.http, http).await });
+    servers.spawn(async move { axum::serve(tailnet.https, https).await });
     Ok(())
 }
 
