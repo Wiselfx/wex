@@ -16,11 +16,14 @@ Measured on an aarch64 Linux container (10 cores, 3 GB RAM), release builds unle
 | Restore all history | 167 pages, 59,619 rows in 71 ms, stored compressed (8.5 MiB) |
 | Exactness | history text, cursor, a mid-escape-sequence cut and a Kitty image all survive |
 
-## Server end to end (`cargo test -p wex-server`, debug test code)
+## End to end (`cargo test -p wex-server` and WexKit's end-to-end suite, debug test code)
 
 | | |
 |---|---|
-| Keystroke → shell → server → mirror | ~41–44 ms including `/bin/sh` startup of the command |
+| Keystroke → shell → server → Swift mirror | 0.34 ms on loopback (`swift test`, end-to-end suite) |
 | Flood | 16.9 MB in 0.63 s through PTY, server, WebSocket and a libghostty mirror |
 | Slow client | dropped back to a fresh snapshot once, then byte-identical |
 | Release binary | 6.3 MiB; 26 MiB RSS idle |
+
+The Rust end-to-end test checks its condition at most every 50 ms, so the ~40 ms it prints
+for a keystroke round trip measures that interval, not the server. Use the Swift figure.

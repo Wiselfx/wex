@@ -11,6 +11,8 @@ final class IncomingSnapshot {
     /// History can no longer be applied (the width changed); remaining chunks are ignored
     /// until the resync's new snapshot begins.
     var abandoned = false
+    /// Everything is restored, possibly before `snapshotEnd` arrived.
+    var restored = false
 
     init(offset: UInt64, compression: ChunkCompression) throws(GhosttyError) {
         self.offset = offset

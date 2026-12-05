@@ -67,8 +67,28 @@ fn default_socket() -> PathBuf {
     base.join("wex/server.sock")
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // Before any thread exists, so every runtime thread and every PTY child inherits it.
+    unblock_signals();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+/// Clears an inherited signal mask. Some launchers (e.g. Foundation's `Process`) start
+/// children with signals blocked; then SIGTERM would never stop the server, and shells in
+/// its blocks would ignore Ctrl-C.
+fn unblock_signals() {
+    // SAFETY: plain libc calls on a locally owned, initialized sigset.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::pthread_sigmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();

@@ -23,7 +23,7 @@ public final class BlockMirror {
     /// Older history is still being restored into ``terminal``.
     public var isRestoringHistory: Bool {
         guard let incoming else { return false }
-        return incoming.isReady && !incoming.abandoned
+        return incoming.isReady && !incoming.abandoned && !incoming.restored
     }
 
     @discardableResult
@@ -39,7 +39,7 @@ public final class BlockMirror {
 
         case let .snapshotChunk(bytes):
             guard let snapshot = incoming else { throw .outOfOrder("snapshot chunk without begin") }
-            if snapshot.abandoned { return [] }
+            if snapshot.abandoned || snapshot.restored { return [] }
             var plain: [UInt8] = []
             switch snapshot.compression {
             case .none:
@@ -52,7 +52,7 @@ public final class BlockMirror {
 
         case .snapshotEnd:
             guard let snapshot = incoming else { throw .outOfOrder("snapshot end without begin") }
-            if snapshot.abandoned {
+            if snapshot.abandoned || snapshot.restored {
                 incoming = nil
                 return []
             }
@@ -85,14 +85,13 @@ public final class BlockMirror {
     /// Restores up to `maxSteps` units of older history. Returns true while more remains.
     @discardableResult
     public func restoreHistory(maxSteps: Int) throws(BlockMirrorError) -> Bool {
-        guard let snapshot = incoming, snapshot.isReady, !snapshot.abandoned else { return false }
+        guard let snapshot = incoming, snapshot.isReady, !snapshot.abandoned, !snapshot.restored else { return false }
         let state: SnapshotStreamState
         do { state = try snapshot.stream.advance(maxSteps: maxSteps) } catch { throw .ghostty(error) }
-        if state == .complete {
-            incoming = nil
-            return false
-        }
-        return true
+        guard state == .complete else { return true }
+        // A small snapshot can be fully restored before its `snapshotEnd` frame arrives.
+        if snapshot.ended { incoming = nil } else { snapshot.restored = true }
+        return false
     }
 
     /// Plain text of the mirrored terminal (history and screen).

@@ -35,7 +35,25 @@ jobs:
       - name: Build libghostty-vt
         run: '[ -f app/WexKit/Vendor/linux/lib/libghostty-vt.a ] || scripts/build-libghostty.sh'
 
-      - name: Test
+      - name: Rust toolchain (for the end-to-end suite's server)
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Cache server build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+          key: wexkit-server-${{ runner.os }}-${{ hashFiles('server/Cargo.lock', 'ghostty.pin') }}
+          restore-keys: wexkit-server-${{ runner.os }}-
+
+      - name: Build wex-server
+        run: cargo build --locked -p wex-server --manifest-path server/Cargo.toml
+
+      - name: Test (includes the Swift client against the real server)
         run: swift test --package-path app/WexKit
 
   wexkit-apple:

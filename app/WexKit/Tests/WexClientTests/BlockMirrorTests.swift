@@ -125,4 +125,18 @@ struct BlockMirrorTests {
         #expect(liveAfterwards, "live output keeps flowing while waiting for the new snapshot")
         #expect(try mirror.plainText().hasSuffix("$ exit"))
     }
+
+    @Test func smallSnapshotRestoredBeforeItsEndFrame() throws {
+        let snapshot = [UInt8](try Data(contentsOf: Self.directory
+            .deletingLastPathComponent().appending(path: "snapshot/small.snap")))
+        let mirror = BlockMirror()
+        try mirror.apply(.snapshotBegin(offset: 0, length: UInt64(snapshot.count), compression: .none))
+        try mirror.apply(.snapshotChunk(snapshot))
+        // The whole snapshot is buffered, so the render loop finishes before snapshotEnd.
+        while try mirror.restoreHistory(maxSteps: 4) {}
+        #expect(!mirror.isRestoringHistory)
+        try mirror.apply(.snapshotEnd)
+        try mirror.apply(.output(offset: 0, bytes: Array("!".utf8)))
+        #expect(try mirror.plainText().hasSuffix("echo done!"))
+    }
 }

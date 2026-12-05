@@ -1393,6 +1393,7 @@ dependencies = [
  "clap",
  "flate2",
  "futures-util",
+ "libc",
  "portable-pty",
  "serde",
  "serde_json",
