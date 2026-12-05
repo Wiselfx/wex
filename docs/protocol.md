@@ -26,7 +26,8 @@ snapshot format.
 | `block.list` | none | `blocks[]` |
 | `block.get` | `block` | `BlockInfo` |
 | `block.create` | `command[]?`, `cwd?`, `env{}?`, `cols`, `rows` | `BlockInfo` |
-| `block.close` | `block` | `{}` |
+| `block.close` | `block`, `undoable_for_secs?` | `{}` |
+| `block.undo_close` | none | `BlockInfo` of the reopened block |
 | `block.rename` | `block`, `name` (empty: none; control characters removed, 100 max) | `{}` |
 | `block.upload` | `block`, `name`, `size` (exact bytes, 1 GiB max) | `ticket`, `url`, `path` |
 | `block.download` | `block`, `path`, `if_none_match?` | `path`, `name`, `size`, `modified_ms`, `version`, `not_modified?`, `ticket?`, `url?` |
@@ -64,6 +65,14 @@ used ticket. The file is written beside `path` and renamed into place when compl
 0600, folders 0700) and are removed after 7 days. Only the last component of `name` is used.
 The client types the paths (shell-quoted) into the terminal or adds them to its composer
 draft. At most 32 reservations wait at once (`limit_reached`).
+
+Undoable close. With `undoable_for_secs` above zero (600 at most), `block.close` keeps the
+program running, unlisted, and sends `block.closed` at once; `block.get` and `block.attach`
+answer `not_found`. `block.undo_close` lists the most recently held block again (same ID,
+history intact), sends `block.created` and returns its `BlockInfo`; calling again reopens
+the one before. The hold ends the program when it runs out. At most 16 blocks are held;
+the oldest closes beyond that. `not_found`: nothing held. `limit_reached`: the block limit
+is full. Events may still name a held block; `block.get` then answers `not_found`.
 
 Downloads. `block.download` names a file as a terminal shows it: absolute, `~/…`,
 `file://HOST/…` (percent-decoded; HOST ignored), or relative to the block's working

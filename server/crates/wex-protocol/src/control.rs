@@ -36,7 +36,10 @@ pub enum Call {
     #[serde(rename = "block.create")]
     BlockCreate(BlockCreate),
     #[serde(rename = "block.close")]
-    BlockClose(BlockRef),
+    BlockClose(BlockClose),
+    /// Reopens the block closed most recently with `undoable_for_secs`, while it is held.
+    #[serde(rename = "block.undo_close")]
+    BlockUndoClose,
     /// Returns a one-time ticket for opening the block's data socket.
     #[serde(rename = "block.attach")]
     BlockAttach(BlockAttach),
@@ -59,6 +62,7 @@ impl Call {
             Call::BlockGet(_) => "block.get",
             Call::BlockCreate(_) => "block.create",
             Call::BlockClose(_) => "block.close",
+            Call::BlockUndoClose => "block.undo_close",
             Call::BlockAttach(_) => "block.attach",
             Call::BlockRename(_) => "block.rename",
             Call::BlockUpload(_) => "block.upload",
@@ -103,6 +107,15 @@ pub struct Limits {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockRef {
     pub block: BlockId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockClose {
+    pub block: BlockId,
+    /// Hold the block, running but unlisted, this long (600 at most) so `block.undo_close`
+    /// can bring it back. Send it when a person closed the block. 0 or absent: close now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoable_for_secs: Option<u32>,
 }
 
 /// Attach to a block, optionally resizing it first.

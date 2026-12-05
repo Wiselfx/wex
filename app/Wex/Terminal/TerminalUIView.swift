@@ -61,6 +61,8 @@ final class TerminalUIView: UIView {
     var onKeyboardShown: (() -> Void)?
     /// ⌘⇧P, ⌘K.
     var onShowPalette: (() -> Void)?
+    /// ⌘⇧T.
+    var onReopenClosed: (() -> Void)?
     /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.
     var onSwitchBlock: ((BlockSwitch) -> Void)?
     private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
@@ -489,6 +491,7 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Previous Terminal"), action: #selector(previousBlock), input: "[", modifierFlags: [.command, .shift], attributes: .hidden),
             UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: [.command, .shift], attributes: .hidden),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "p", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: String(localized: "Reopen Closed Terminal"), action: #selector(reopenClosed), input: "t", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "k", modifierFlags: .command, attributes: .hidden),
             UIKeyCommand(title: String(localized: "Jump to Previous Prompt"), action: #selector(previousPrompt), input: UIKeyCommand.inputUpArrow, modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Jump to Next Prompt"), action: #selector(nextPrompt), input: UIKeyCommand.inputDownArrow, modifierFlags: .command),
@@ -518,6 +521,7 @@ final class TerminalUIView: UIView {
     }
 
     @objc private func showPalette() { onShowPalette?() }
+    @objc private func reopenClosed() { onReopenClosed?() }
     @objc private func previousPrompt() { jumpToPrompt(-1) }
     @objc private func nextPrompt() { jumpToPrompt(1) }
     @objc private func pageUp() { scrollHistory(byRows: -pageRows) }

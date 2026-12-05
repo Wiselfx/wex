@@ -256,6 +256,23 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             ))),
         ),
         (
+            "request-block-close-undoable",
+            v(&Request {
+                id: 13,
+                call: Call::BlockClose(BlockClose {
+                    block: block(),
+                    undoable_for_secs: Some(60),
+                }),
+            }),
+        ),
+        (
+            "request-block-undo-close",
+            v(&Request {
+                id: 14,
+                call: Call::BlockUndoClose,
+            }),
+        ),
+        (
             "event-block-updated",
             v(&ServerMessage::Event(Event {
                 seq: 19,

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WexClient
 import WexProtocol
 
 /// The terminal of one block, switchable to the server's other blocks: title menu, two-finger
@@ -17,7 +18,6 @@ struct TerminalScreen: View {
     @State private var showsSettings = false
     @State private var isRenaming = false
     @State private var newName = ""
-    @State private var isClosing = false
     @State private var actionError: String?
     private let initial: BlockInfo
 
@@ -32,6 +32,7 @@ struct TerminalScreen: View {
             TerminalPage(server: server, block: block, opensKeyboard: opensKeyboard) { shown in
                 session = shown
                 shown.onShowPalette = { showsPalette = true }
+                shown.onReopenClosed = { Task { await reopenClosed() } }
             } onSwitch: { request, hadKeyboard in
                 switchBlock(request, keepingKeyboard: hadKeyboard)
             }
@@ -42,6 +43,12 @@ struct TerminalScreen: View {
             ))
         }
         .clipped()
+        .overlay(alignment: .top) {
+            UndoCloseBanner(server: server, edge: .top) { reopened in
+                show(reopened.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
+            } failed: { actionError = $0.localizedDescription }
+        }
+        .animation(.snappy, value: server.lastClosed)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Command Palette", systemImage: "command") { showsPalette = true }
@@ -57,7 +64,7 @@ struct TerminalScreen: View {
                 .pickerStyle(.inline)
             }
             Button("Rename…", systemImage: "pencil", action: startRename)
-            Button("Close Terminal…", systemImage: "xmark", role: .destructive) { isClosing = true }
+            Button("Close Terminal", systemImage: "xmark", role: .destructive) { Task { await close() } }
         }
         .sheet(isPresented: $showsPalette) {
             CommandPalette(blocks: server.blocks, current: blockID, commands: commands) { id in
@@ -71,11 +78,6 @@ struct TerminalScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("An empty name shows the program's title.")
-        }
-        .confirmationDialog("Close Terminal?", isPresented: $isClosing, titleVisibility: .visible) {
-            Button("Close", role: .destructive) { Task { await close() } }
-        } message: {
-            Text("Ends \(block.process.isEmpty ? "the program" : block.process) and its history.")
         }
         .alert("Request Failed", isPresented: hasActionError) {
         } message: {
@@ -104,7 +106,9 @@ struct TerminalScreen: View {
                 Task { await newTerminal() }
             },
             PaletteCommand(id: "terminal.rename", title: String(localized: "Rename Terminal"), symbol: "pencil", keywords: ["name", "title"], run: startRename),
-            PaletteCommand(id: "terminal.close", title: String(localized: "Close Terminal"), symbol: "xmark", keywords: ["kill", "end", "quit"]) { isClosing = true },
+            PaletteCommand(id: "terminal.close", title: String(localized: "Close Terminal"), symbol: "xmark", keywords: ["kill", "end", "quit"]) {
+                Task { await close() }
+            },
             PaletteCommand(id: "composer.open", title: String(localized: "Compose Input"), symbol: "square.and.pencil", keywords: ["composer", "message", "prompt", "write"]) {
                 session?.isComposing = true
             },
@@ -144,6 +148,14 @@ struct TerminalScreen: View {
                 showsSettings = true
             },
         ]
+        if server.canUndoClose {
+            list.insert(
+                PaletteCommand(id: "terminal.reopen", title: String(localized: "Reopen Closed Terminal"), symbol: "arrow.uturn.backward", shortcut: "⌘⇧T", keywords: ["undo", "restore", "closed"]) {
+                    Task { await reopenClosed() }
+                },
+                at: 1
+            )
+        }
         if server.blocks.count > 1 {
             list.insert(contentsOf: [
                 PaletteCommand(id: "terminal.previous", title: String(localized: "Previous Terminal"), symbol: "chevron.left", shortcut: "⌘[", keywords: ["switch", "tab"]) {
@@ -190,6 +202,17 @@ struct TerminalScreen: View {
     private func rename() async {
         do {
             try await server.renameBlock(blockID, to: newName.trimmingCharacters(in: .whitespaces))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func reopenClosed() async {
+        do {
+            let info = try await server.undoClose()
+            show(info.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
+        } catch let ClientError.server(error) where error.code == .notFound {
+            actionError = String(localized: "No closed terminal to reopen.")
         } catch {
             actionError = error.localizedDescription
         }

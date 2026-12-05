@@ -540,6 +540,51 @@ async fn shell_session_round_trip() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn undoable_closes_hold_the_block_until_reopened() {
+    let (addr, app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let info = c
+        .call("block.create", json!({"cols": 80, "rows": 24}))
+        .await
+        .unwrap();
+    let block = info["id"].as_str().unwrap().to_owned();
+    c.wait_event("block.created").await;
+
+    let err = c.call("block.undo_close", json!(null)).await.unwrap_err();
+    assert_eq!(err["code"], "not_found");
+
+    c.call(
+        "block.close",
+        json!({"block": block, "undoable_for_secs": 60}),
+    )
+    .await
+    .unwrap();
+    c.wait_event("block.closed").await;
+    assert!(app.host.list().is_empty());
+    let err = c
+        .call("block.get", json!({"block": block}))
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], "not_found");
+
+    let back = c.call("block.undo_close", json!(null)).await.unwrap();
+    assert_eq!(back["id"], block.as_str());
+    assert_eq!(back["state"], "running");
+    let ev = c.wait_event("block.created").await;
+    assert_eq!(ev["data"]["block"], block.as_str());
+    assert_eq!(app.host.list().len(), 1);
+
+    // Plain closes are final.
+    c.call("block.close", json!({"block": block}))
+        .await
+        .unwrap();
+    c.wait_event("block.closed").await;
+    let err = c.call("block.undo_close", json!(null)).await.unwrap_err();
+    assert_eq!(err["code"], "not_found");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn flood_streams_exactly_and_slow_clients_resync() {
     let (addr, _app) = start_server().await;
     let mut c = Control::connect(addr).await;

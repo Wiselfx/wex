@@ -4,7 +4,9 @@ public enum ControlCall: Hashable, Sendable {
     case blockList
     case blockGet(BlockRef)
     case blockCreate(BlockCreate)
-    case blockClose(BlockRef)
+    case blockClose(BlockClose)
+    /// Reopens the block closed most recently with `undoableForSecs`; returns its ``BlockInfo``.
+    case blockUndoClose
     /// Returns a one-time ticket for the block's data socket.
     case blockAttach(BlockAttach)
     /// Sets the block's name; an empty name removes it.
@@ -20,6 +22,7 @@ public enum ControlCall: Hashable, Sendable {
         case .blockGet: "block.get"
         case .blockCreate: "block.create"
         case .blockClose: "block.close"
+        case .blockUndoClose: "block.undo_close"
         case .blockAttach: "block.attach"
         case .blockRename: "block.rename"
         case .blockUpload: "block.upload"

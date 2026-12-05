@@ -62,10 +62,49 @@ final class ServerSession {
         return info
     }
 
+    /// How long the server holds a closed block for ``undoClose()``.
+    static let undoHold: Duration = .seconds(120)
+
+    /// Until when the last close can be undone.
+    private(set) var undoCloseUntil: ContinuousClock.Instant?
+
+    var canUndoClose: Bool { undoCloseUntil.map { $0 > .now } ?? false }
+
+    /// A block just closed, for an Undo banner.
+    struct ClosedBlock: Equatable {
+        let id: BlockID
+        let name: String
+    }
+
+    /// The block closed last, until its banner times out or the close is undone.
+    var lastClosed: ClosedBlock?
+
+    /// Closes the block; the server holds it for ``undoHold`` so ``undoClose()`` can reopen it.
     func closeBlock(_ id: BlockID) async throws {
         let control = try requireControl()
-        _ = try await control.call(.blockClose(BlockRef(block: id)), returning: EmptyResult.self)
+        let name = blocks.first { $0.id == id }?.displayName ?? ""
+        _ = try await control.call(
+            .blockClose(BlockClose(block: id, undoableForSecs: UInt32(Self.undoHold.components.seconds))),
+            returning: EmptyResult.self
+        )
         blocks.removeAll { $0.id == id }
+        undoCloseUntil = .now + Self.undoHold
+        lastClosed = ClosedBlock(id: id, name: name.isEmpty ? String(localized: "Terminal") : name)
+    }
+
+    /// Reopens the block closed most recently, if the server still holds it.
+    func undoClose() async throws -> BlockInfo {
+        let control = try requireControl()
+        do {
+            let info = try await control.call(.blockUndoClose, returning: BlockInfo.self)
+            upsert(info)
+            lastClosed = nil
+            return info
+        } catch let ClientError.server(error) where error.code == .notFound {
+            undoCloseUntil = nil
+            lastClosed = nil
+            throw ClientError.server(error)
+        }
     }
 
     func renameBlock(_ id: BlockID, to name: String) async throws {
@@ -122,7 +161,14 @@ final class ServerSession {
         switch event {
         case let .blockCreated(id), let .blockUpdated(id), let .blockExited(id, _):
             let control = try requireControl()
-            let info = try await control.call(.blockGet(BlockRef(block: id)), returning: BlockInfo.self)
+            let info: BlockInfo
+            do {
+                info = try await control.call(.blockGet(BlockRef(block: id)), returning: BlockInfo.self)
+            } catch let ClientError.server(error) where error.code == .notFound {
+                // Closed (or held for undo) since the event: not listed.
+                blocks.removeAll { $0.id == id }
+                return
+            }
             let old = blocks.first { $0.id == id }
             upsert(info)
             ActivityNotifier.shared.activityChanged(from: old?.activity, to: info, server: host.name, shown: isShown(id))

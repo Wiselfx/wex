@@ -48,6 +48,8 @@ final class TerminalSession {
     @ObservationIgnored var forgetTyped: (() -> Void)?
     /// The keyboard was shown and not hidden on purpose since; Keep Keyboard Open restores it.
     var wantsKeyboard = false
+    /// ⌘⇧T: reopen the terminal closed last (set by the screen).
+    @ObservationIgnored var onReopenClosed: (() -> Void)?
     /// The command palette was asked for (set by the screen).
     @ObservationIgnored var onShowPalette: (() -> Void)?
     /// Another block was asked for (set by the screen).

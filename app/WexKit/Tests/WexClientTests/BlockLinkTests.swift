@@ -76,7 +76,7 @@ struct BlockLinkTests {
     @Test func stopsWhenTheBlockIsGone() async throws {
         let server = try await TestServer()
         let (control, info) = try await connect(server)
-        _ = try await control.call(.blockClose(BlockRef(block: info.id)), returning: EmptyResult.self)
+        _ = try await control.call(.blockClose(BlockClose(block: info.id)), returning: EmptyResult.self)
         let link = link(server, control, info.id)
         await link.run(size: size)
         #expect(link.state == .closed)

@@ -30,7 +30,7 @@ Phases. ✅ done, ⏳ open.
   ✅ Downloads: paths and `file://` links open in Quick Look (`block.download`, cached by
   version). ✅ Keyboard settings: autocorrect (typed-word context, corrections as
   Backspace), Keep Keyboard Open, hardware key repeat, key bar layout, characters and
-  symbols, joystick timing.
+  symbols, joystick timing. ✅ Undoable close (`block.undo_close`, Undo banner, ⌘⇧T).
 - **P4, multiplexer and durability.** Sessions, windows, panes. `wex-ptyd`: programs survive
   upgrades. Restore after reboot.
 - **P5, extras.** Program status badges, resume records, `wex` CLI, `wex img` (SVG), SSH

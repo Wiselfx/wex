@@ -61,7 +61,7 @@ struct EndToEndTests {
         try await pump(&frames, into: mirror) { $0.exitCode != nil }
         #expect(mirror.exitCode == 5)
 
-        _ = try await control.call(.blockClose(BlockRef(block: info.id)), returning: EmptyResult.self)
+        _ = try await control.call(.blockClose(BlockClose(block: info.id)), returning: EmptyResult.self)
         var sawClosed = false
         while let event = await events.next() {
             if event == .blockClosed(info.id) { sawClosed = true; break }

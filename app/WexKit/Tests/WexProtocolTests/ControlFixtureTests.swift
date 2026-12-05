@@ -20,6 +20,8 @@ struct ControlFixtureTests {
             ("request-block-rename", .init(id: 9, call: .blockRename(BlockRename(block: block, name: "build")))),
             ("request-block-upload", .init(id: 10, call: .blockUpload(BlockUpload(block: block, name: "shot.png", size: 48213)))),
             ("request-block-download", .init(id: 11, call: .blockDownload(BlockDownload(block: block, path: "src/main.rs")))),
+            ("request-block-close-undoable", .init(id: 13, call: .blockClose(BlockClose(block: block, undoableForSecs: 60)))),
+            ("request-block-undo-close", .init(id: 14, call: .blockUndoClose)),
         ]
         for (name, request) in cases {
             let expected = try Fixtures.canonicalJSON(try Fixtures.data("control/\(name).json"))

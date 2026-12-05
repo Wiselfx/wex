@@ -12,9 +12,7 @@ struct BlockListView: View {
     @State private var attempt = 0
     @State private var renaming: BlockInfo?
     @State private var newName = ""
-    @State private var closing: BlockInfo?
     @State private var isRenaming = false
-    @State private var isClosing = false
     @AppStorage("blocks.sortByActivity") private var sortByActivity = true
     private let host: SavedHost
 
@@ -45,13 +43,13 @@ struct BlockListView: View {
                 }
                 .foregroundStyle(.primary)
                 .swipeActions {
-                    Button("Close", systemImage: "xmark", role: .destructive) { confirmClose(block) }
+                    Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
                     Button("Rename", systemImage: "pencil") { startRename(block) }
                         .tint(.indigo)
                 }
                 .contextMenu {
                     Button("Rename", systemImage: "pencil") { startRename(block) }
-                    Button("Close", systemImage: "xmark", role: .destructive) { confirmClose(block) }
+                    Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
                 }
             }
         }
@@ -65,6 +63,10 @@ struct BlockListView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            UndoCloseBanner(server: session, failed: show)
+        }
+        .animation(.snappy, value: session.lastClosed)
         .navigationTitle(host.name)
         .navigationDestination(item: $openBlock) { block in
             TerminalScreen(server: session, block: block)
@@ -86,11 +88,6 @@ struct BlockListView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("An empty name shows the program's title.")
-        }
-        .confirmationDialog("Close Terminal?", isPresented: $isClosing, titleVisibility: .visible, presenting: closing) { block in
-            Button("Close", role: .destructive) { Task { await close(block) } }
-        } message: { block in
-            Text("Ends \(block.process.isEmpty ? "the program" : block.process) and its history.")
         }
         .alert("Request Failed", isPresented: $isShowingError) {
         } message: {
@@ -129,11 +126,6 @@ struct BlockListView: View {
         isRenaming = true
     }
 
-    private func confirmClose(_ block: BlockInfo) {
-        closing = block
-        isClosing = true
-    }
-
     private var isConnected: Bool {
         if case .connected = session.state { true } else { false }
     }
@@ -157,7 +149,6 @@ struct BlockListView: View {
     }
 
     private func close(_ block: BlockInfo) async {
-        closing = nil
         do {
             try await session.closeBlock(block.id)
         } catch {

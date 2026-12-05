@@ -141,8 +141,15 @@ fn handle(
             Ok(info) => Response::ok(id, &info),
             Err(e) => host_error(id, e),
         },
-        Call::BlockClose(r) => match app.host.close(r.block) {
+        Call::BlockClose(r) => match app.host.close(
+            r.block,
+            std::time::Duration::from_secs(r.undoable_for_secs.unwrap_or(0).into()),
+        ) {
             Ok(()) => Response::ok(id, &Empty {}),
+            Err(e) => host_error(id, e),
+        },
+        Call::BlockUndoClose => match app.host.undo_close() {
+            Ok(info) => Response::ok(id, &info),
             Err(e) => host_error(id, e),
         },
         Call::BlockRename(r) => match app.host.get(r.block) {
@@ -241,6 +248,7 @@ fn host_error(id: u64, e: HostError) -> Response {
         HostError::LimitReached(_) => ErrorCode::LimitReached,
         HostError::BadSize => ErrorCode::BadRequest,
         HostError::Spawn(_) => ErrorCode::Internal,
+        HostError::NothingToReopen => ErrorCode::NotFound,
     };
     Response::err(id, code, e.to_string())
 }

@@ -10,10 +10,11 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 use wex_protocol::{
-    control::{BlockCreate, BlockInfo},
+    control::{BlockCreate, BlockInfo, EventKind},
     ids::BlockId,
 };
 use wex_term::EngineConfig;
@@ -34,12 +35,27 @@ pub enum HostError {
     BadSize,
     #[error("could not start program: {0}")]
     Spawn(#[from] anyhow::Error),
+    #[error("no closed block to reopen")]
+    NothingToReopen,
+}
+
+/// Longest hold for an undoable close.
+pub const MAX_HOLD: Duration = Duration::from_secs(600);
+/// Held blocks at once; the oldest closes for good beyond this.
+const MAX_HELD: usize = 16;
+
+/// A closed block kept running, unlisted, until `until`.
+struct Held {
+    handle: BlockHandle,
+    until: Instant,
 }
 
 pub struct Host {
     config: Arc<Config>,
     events: Arc<Events>,
     blocks: Mutex<HashMap<BlockId, BlockHandle>>,
+    /// Undoable closes, oldest first.
+    held: Arc<Mutex<Vec<Held>>>,
     next_sub: AtomicU64,
 }
 
@@ -49,6 +65,7 @@ impl Host {
             config,
             events,
             blocks: Mutex::new(HashMap::new()),
+            held: Arc::default(),
             next_sub: AtomicU64::new(1),
         }
     }
@@ -111,15 +128,60 @@ impl Host {
         v
     }
 
-    pub fn close(&self, id: BlockId) -> Result<(), HostError> {
+    /// Closes the block. With a nonzero `hold` (capped at [`MAX_HOLD`]) the program keeps
+    /// running, unlisted, and `block.closed` goes out now; [`Host::undo_close`] brings it
+    /// back until the hold ends.
+    pub fn close(&self, id: BlockId, hold: Duration) -> Result<(), HostError> {
         let handle = self
             .blocks
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id)
             .ok_or(HostError::NotFound(id))?;
-        handle.send(BlockCmd::Close);
+        if hold.is_zero() {
+            handle.send(BlockCmd::Close);
+            return Ok(());
+        }
+        let hold = hold.min(MAX_HOLD);
+        self.events.emit(EventKind::BlockClosed { block: id });
+        {
+            let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+            expire(&mut held);
+            if held.len() >= MAX_HELD {
+                held.remove(0).handle.send(BlockCmd::Close);
+            }
+            held.push(Held {
+                handle,
+                until: Instant::now() + hold,
+            });
+        }
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let held = self.held.clone();
+            runtime.spawn(async move {
+                tokio::time::sleep(hold).await;
+                expire(&mut held.lock().unwrap_or_else(|e| e.into_inner()));
+            });
+        }
         Ok(())
+    }
+
+    /// Lists the most recently held block again.
+    pub fn undo_close(&self) -> Result<BlockInfo, HostError> {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        expire(&mut held);
+        let mut blocks = self.blocks.lock().unwrap_or_else(|e| e.into_inner());
+        if held.is_empty() {
+            return Err(HostError::NothingToReopen);
+        }
+        if blocks.len() >= self.config.max_blocks as usize {
+            return Err(HostError::LimitReached(self.config.max_blocks));
+        }
+        let Held { handle, .. } = held.pop().ok_or(HostError::NothingToReopen)?;
+        let info = handle.info();
+        blocks.insert(info.id, handle);
+        drop(blocks);
+        self.events.emit(EventKind::BlockCreated { block: info.id });
+        Ok(info)
     }
 
     pub fn close_all(&self) {
@@ -130,7 +192,13 @@ impl Host {
             .drain()
             .map(|(_, h)| h)
             .collect();
-        for h in blocks {
+        let held: Vec<Held> = self
+            .held
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+            .collect();
+        for h in blocks.into_iter().chain(held.into_iter().map(|h| h.handle)) {
             h.send(BlockCmd::Close);
         }
     }
@@ -138,4 +206,16 @@ impl Host {
     pub fn next_subscriber_id(&self) -> u64 {
         self.next_sub.fetch_add(1, Ordering::Relaxed)
     }
+}
+
+/// Closes held blocks whose hold ended.
+fn expire(held: &mut Vec<Held>) {
+    let now = Instant::now();
+    held.retain(|h| {
+        let keep = h.until > now;
+        if !keep {
+            h.handle.send(BlockCmd::Close);
+        }
+        keep
+    });
 }
