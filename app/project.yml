@@ -51,9 +51,10 @@ targets:
         NSLocalNetworkUsageDescription: Wex connects to your Wex server on your network or tailnet.
         # Servers are reached over the tailnet (tailscale serve gives HTTPS) or plain ws:// on a
         # private network while developing.
+        # Plain HTTP for local names and addresses only. NSAllowsArbitraryLoads is ignored
+        # by iOS whenever NSAllowsLocalNetworking is present; tailnet names use HTTPS.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-          NSAllowsArbitraryLoads: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wiselfx.wex

@@ -9,8 +9,10 @@ struct AddHostView: View {
 
     private var url: URL? {
         let trimmed = address.trimmingCharacters(in: .whitespaces)
-        // `wex-server --tailnet` serves plain HTTP; WireGuard encrypts the tailnet path.
-        let withScheme = trimmed.contains("://") ? trimmed : "http://\(trimmed)"
+        // App Transport Security admits plain HTTP only for local names and addresses, so a
+        // `ts.net` name needs HTTPS; `wex-server --tailnet` serves it on 443.
+        let scheme = viaTailnet ? "https" : "http"
+        let withScheme = trimmed.contains("://") ? trimmed : "\(scheme)://\(trimmed)"
         guard let url = URL(string: withScheme), url.host() != nil,
               ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
         return url
@@ -28,7 +30,7 @@ struct AddHostView: View {
                     TextField("Name", text: $name, prompt: Text(url?.host() ?? "Name"))
                     Toggle("Via Tailnet", isOn: $viaTailnet)
                 } footer: {
-                    Text("Address of a wex-server. `--tailnet NAME` serves on NAME.TAILNET.ts.net; scheme and port optional, default http, port 80. Via Tailnet: connect through the in-app tailnet node.")
+                    Text("Address of a wex-server. `--tailnet NAME` serves on NAME.TAILNET.ts.net; scheme optional: https via tailnet, otherwise http. Via Tailnet: connect through the in-app tailnet node.")
                 }
             }
             .navigationTitle("Add Server")

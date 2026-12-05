@@ -78,6 +78,9 @@ otherwise the server logs `tailnet: HTTPS off` and serves plain HTTP only. When 
 certificate is installed the server logs `tailnet: up at https://HOSTNAME.TAILNET.ts.net/`.
 The certificate name is published in the public Certificate Transparency logs.
 
+The iOS app reaches tailnet hosts over HTTPS only: App Transport Security admits plain HTTP
+for local names and addresses, not `ts.net` names.
+
 Admission. Each tailnet connection is identified through the node's LocalAPI (`whois`)
 before any request is read. Admitted: the login that owns the node, and `--tailnet-allow`
 logins; with `--tailnet-allow-members`, every identified member. All others are closed and
