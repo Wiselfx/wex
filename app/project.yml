@@ -1,0 +1,58 @@
+# Source of truth for the Xcode project (the .xcodeproj is generated, not committed):
+#   cd app && xcodegen generate
+# The app composes WexKit; logic lives there and is tested on Linux and macOS.
+name: Wex
+options:
+  bundleIdPrefix: com.wiselfx
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  WexKit:
+    path: WexKit
+targets:
+  Wex:
+    type: application
+    platform: iOS
+    sources:
+      - Wex
+    dependencies:
+      - package: WexKit
+        product: WexClient
+      - package: WexKit
+        product: Ghostty
+      - package: WexKit
+        product: WexProtocol
+    info:
+      path: Wex/Info.plist
+      properties:
+        CFBundleDisplayName: Wex
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Without this, Core Animation (and our display link) is capped at 60 Hz on ProMotion.
+        CADisableMinimumFrameDurationOnPhone: true
+        NSLocalNetworkUsageDescription: Wex connects to your Wex server on your network or tailnet.
+        # Servers are reached over the tailnet (tailscale serve gives HTTPS) or plain ws:// on a
+        # private network while developing.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wiselfx.wex
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO

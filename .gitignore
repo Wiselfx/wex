@@ -14,3 +14,4 @@ xcuserdata/
 
 # OS
 .DS_Store
+/app/Wex/Info.plist
