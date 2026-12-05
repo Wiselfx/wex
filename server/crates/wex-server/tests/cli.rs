@@ -105,6 +105,14 @@ fn starts_types_into_reads_and_waits_for_blocks() {
 }
 
 #[test]
+fn missing_directories_are_refused() {
+    let server = Server::start("cwd");
+    let run = server.wex(&["new", "--cwd", "/nonexistent/wex", "--", "/bin/true"]);
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("no such directory"));
+}
+
+#[test]
 fn new_wait_runs_a_command_to_completion() {
     let server = Server::start("wait");
     let run = server.wex(&["new", "--wait", "--", "/bin/sh", "-c", "exit 7"]);

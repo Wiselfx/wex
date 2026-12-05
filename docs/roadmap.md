@@ -33,6 +33,8 @@ Phases. ✅ done, ⏳ open.
   Backspace), Keep Keyboard Open, hardware key repeat, key bar layout, characters and
   symbols, joystick timing. ✅ Undoable close (`block.undo_close`, Undo banner, ⌘⇧T).
   ✅ Appearance: color scheme, tint with theme, cursor blink speed, improved text contrast.
+  ✅ Shortcuts (App Intents): New Terminal and Run Command on a saved server, in a folder;
+  Siri phrases. Requests stay in the app's process (no URL scheme runs commands).
   ✅ Theme editor: new, edit, duplicate, delete; background, foreground, cursor, 16 ANSI
   colors; live preview; stored as Ghostty theme text.
   ✅ `wex` command: ls, new, send, capture, wait, close, rename, notify, events over the

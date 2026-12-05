@@ -37,6 +37,8 @@ pub enum HostError {
     Spawn(#[from] anyhow::Error),
     #[error("no closed block to reopen")]
     NothingToReopen,
+    #[error("no such directory: {0}")]
+    NoDirectory(String),
 }
 
 /// Longest hold for an undoable close.
@@ -78,6 +80,12 @@ impl Host {
         if blocks.len() >= self.config.max_blocks as usize {
             return Err(HostError::LimitReached(self.config.max_blocks));
         }
+        let cwd = match req.cwd.as_deref().map(expand_home) {
+            Some(dir) if !std::path::Path::new(&dir).is_dir() => {
+                return Err(HostError::NoDirectory(dir));
+            }
+            other => other,
+        };
         let id = BlockId::new();
         let command = if req.command.is_empty() {
             self.config.default_command.clone()
@@ -88,7 +96,7 @@ impl Host {
             SpawnSpec {
                 id,
                 command,
-                cwd: req.cwd,
+                cwd,
                 env: req.env.into_iter().collect(),
                 engine: EngineConfig {
                     cols: req.cols,
@@ -219,4 +227,27 @@ fn expire(held: &mut Vec<Held>) {
         }
         keep
     });
+}
+/// `~` and `~/…` against `$HOME`; other paths unchanged.
+fn expand_home(path: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix('~') {
+        Some("") if !home.is_empty() => home,
+        Some(rest) if rest.starts_with('/') && !home.is_empty() => format!("{home}{rest}"),
+        _ => path.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand_home;
+
+    #[test]
+    fn home_is_expanded_only_at_the_start() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(expand_home("~"), home);
+        assert_eq!(expand_home("~/src"), format!("{home}/src"));
+        assert_eq!(expand_home("~other/src"), "~other/src");
+        assert_eq!(expand_home("/tmp/~"), "/tmp/~");
+    }
 }

@@ -275,6 +275,7 @@ fn host_error(id: u64, e: HostError) -> Response {
         HostError::BadSize => ErrorCode::BadRequest,
         HostError::Spawn(_) => ErrorCode::Internal,
         HostError::NothingToReopen => ErrorCode::NotFound,
+        HostError::NoDirectory(_) => ErrorCode::BadRequest,
     };
     Response::err(id, code, e.to_string())
 }

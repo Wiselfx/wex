@@ -22,6 +22,7 @@ struct ControlFixtureTests {
             ("request-block-download", .init(id: 11, call: .blockDownload(BlockDownload(block: block, path: "src/main.rs")))),
             ("request-block-close-undoable", .init(id: 13, call: .blockClose(BlockClose(block: block, undoableForSecs: 60)))),
             ("request-block-undo-close", .init(id: 14, call: .blockUndoClose)),
+            ("request-block-write", .init(id: 15, call: .blockWrite(BlockWrite(block: block, data: "make test\r")))),
         ]
         for (name, request) in cases {
             let expected = try Fixtures.canonicalJSON(try Fixtures.data("control/\(name).json"))

@@ -29,7 +29,7 @@ snapshot format.
 | `hello` | `client{name,version}`, `api_revision`, `snapshot_formats[]` | `server`, `api_revision`, `snapshot_format`, `hostname`, `seq`, `limits` |
 | `block.list` | none | `blocks[]` |
 | `block.get` | `block` | `BlockInfo` |
-| `block.create` | `command[]?`, `cwd?`, `env{}?`, `cols`, `rows` | `BlockInfo` |
+| `block.create` | `command[]?`, `cwd?` (`~` expanded; must exist), `env{}?`, `cols`, `rows` | `BlockInfo` |
 | `block.close` | `block`, `undoable_for_secs?` | `{}` |
 | `block.undo_close` | none | `BlockInfo` of the reopened block |
 | `block.rename` | `block`, `name` (empty: none; control characters removed, 100 max) | `{}` |

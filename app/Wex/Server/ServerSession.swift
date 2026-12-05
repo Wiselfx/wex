@@ -84,11 +84,17 @@ final class ServerSession {
         }
     }
 
-    func createBlock(cols: UInt16 = 80, rows: UInt16 = 24) async throws -> BlockInfo {
+    func createBlock(cwd: String? = nil, cols: UInt16 = 80, rows: UInt16 = 24) async throws -> BlockInfo {
         let control = try requireControl()
-        let info = try await control.call(.blockCreate(BlockCreate(cols: cols, rows: rows)), returning: BlockInfo.self)
+        let info = try await control.call(.blockCreate(BlockCreate(cwd: cwd, cols: cols, rows: rows)), returning: BlockInfo.self)
         upsert(info)
         return info
+    }
+
+    /// Types `text` into a block, as its keyboard would.
+    func type(_ text: String, into block: BlockID) async throws {
+        let control = try requireControl()
+        _ = try await control.call(.blockWrite(BlockWrite(block: block, data: text)), returning: EmptyResult.self)
     }
 
     /// How long the server holds a closed block for ``undoClose()``.

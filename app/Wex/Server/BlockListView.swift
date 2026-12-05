@@ -96,6 +96,8 @@ struct BlockListView: View {
         .task(id: attempt) {
             await session.run(tailnet: tailnet)
         }
+        .onChange(of: IntentRouter.shared.pending, initial: true) { openRequestedTerminal() }
+        .onChange(of: isConnected) { openRequestedTerminal() }
         .task {
             await ActivityNotifier.shared.requestAuthorization()
         }
@@ -135,6 +137,23 @@ struct BlockListView: View {
             openBlock = try await session.createBlock()
         } catch {
             show(error)
+        }
+    }
+
+    /// Opens the terminal a shortcut asked for on this server, once connected.
+    private func openRequestedTerminal() {
+        guard isConnected, let request = IntentRouter.shared.pending, request.host == host.id else { return }
+        IntentRouter.shared.pending = nil
+        Task {
+            do {
+                let block = try await session.createBlock(cwd: request.folder)
+                openBlock = block
+                if let command = request.command {
+                    try await session.type(command + "\r", into: block.id)
+                }
+            } catch {
+                show(error)
+            }
         }
     }
 
