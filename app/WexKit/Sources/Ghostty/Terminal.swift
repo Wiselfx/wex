@@ -64,6 +64,33 @@ public final class Terminal {
         return String(decoding: UnsafeBufferPointer(start: ptr, count: s.len), as: UTF8.self)
     }
 
+    public var scrollbar: TerminalScrollbar {
+        let bar = value(of: GHOSTTY_TERMINAL_DATA_SCROLLBAR, as: GhosttyTerminalScrollbar.self)
+        return TerminalScrollbar(total: bar?.total ?? 0, offset: bar?.offset ?? 0, length: bar?.len ?? 0)
+    }
+
+    /// Moves the viewport. Output keeps flowing into the screen either way; the renderer
+    /// shows whatever the viewport covers.
+    public func scrollViewport(_ scroll: ViewportScroll) {
+        var behavior = GhosttyTerminalScrollViewport()
+        switch scroll {
+        case .top:
+            behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_TOP
+        case .bottom:
+            behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM
+        case let .rows(delta):
+            behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA
+            behavior.value.delta = delta
+        case let .row(row):
+            behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW
+            behavior.value.row = Int(clamping: row)
+        case let .prompts(delta):
+            behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT
+            behavior.value.delta_prompt = delta
+        }
+        _ = ghostty_terminal_scroll_viewport(handle, behavior)
+    }
+
     /// History and screen as plain text, trailing whitespace trimmed.
     public func plainText() throws(GhosttyError) -> String {
         var formatter: OpaquePointer?

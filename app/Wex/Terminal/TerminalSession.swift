@@ -82,6 +82,10 @@ final class TerminalSession {
 
     func send(_ bytes: [UInt8]) {
         guard !bytes.isEmpty, let data else { return }
+        // Typing returns to live output, as in Ghostty.
+        if let terminal = mirror.terminal, !terminal.scrollbar.isAtBottom {
+            terminal.scrollViewport(.bottom)
+        }
         Task { try? await data.send(.input(bytes)) }
     }
 

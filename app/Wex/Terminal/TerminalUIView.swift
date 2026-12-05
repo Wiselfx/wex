@@ -22,12 +22,14 @@ final class TerminalUIView: UIView, UIKeyInput {
     private var holdPolicy = RenderHoldPolicy()
     private var displayLink: CADisplayLink?
     private var lastGrid: TerminalSize?
+    private var panRemainder: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = true
         contentMode = .redraw
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(focus)))
+        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(scrollHistory(_:))))
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Terminal")
         accessibilityTraits = .allowsDirectInteraction
@@ -122,6 +124,19 @@ final class TerminalUIView: UIView, UIKeyInput {
     @objc private func focus() {
         becomeFirstResponder()
     }
+
+    /// Dragging down reveals older history, a row per cell height.
+    @objc private func scrollHistory(_ gesture: UIPanGestureRecognizer) {
+        guard let terminal = mirror?.terminal else { return }
+        if gesture.state == .began { panRemainder = 0 }
+        panRemainder += gesture.translation(in: self).y
+        gesture.setTranslation(.zero, in: self)
+        let rows = Int(panRemainder / painter.font.cellHeight)
+        guard rows != 0 else { return }
+        panRemainder -= CGFloat(rows) * painter.font.cellHeight
+        terminal.scrollViewport(.rows(-rows))
+    }
+
 
     override var canBecomeFirstResponder: Bool { true }
     var hasText: Bool { true }
