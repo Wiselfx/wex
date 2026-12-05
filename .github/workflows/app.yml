@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Tools
-        run: apt-get update -qq && apt-get install -y -qq curl xz-utils git python3 build-essential >/dev/null
+        run: apt-get update -qq && apt-get install -y -qq curl xz-utils git python3 >/dev/null
 
       - uses: actions/checkout@v4
 
@@ -35,25 +35,9 @@ jobs:
       - name: Build libghostty-vt
         run: '[ -f app/WexKit/Vendor/linux/lib/libghostty-vt.a ] || scripts/build-libghostty.sh'
 
-      - name: Rust toolchain (for the end-to-end suite's server)
-        run: |
-          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Cache server build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            server/target
-          key: wexkit-server-${{ runner.os }}-${{ hashFiles('server/Cargo.lock', 'ghostty.pin') }}
-          restore-keys: wexkit-server-${{ runner.os }}-
-
-      - name: Build wex-server
-        run: cargo build --locked -p wex-server --manifest-path server/Cargo.toml
-
-      - name: Test (includes the Swift client against the real server)
+      # Ubuntu 24.04's libcurl has no WebSocket support, which Foundation needs on Linux, so
+      # the end-to-end suite (skipped here without a server binary) runs on the macOS job.
+      - name: Test
         run: swift test --package-path app/WexKit
 
   wexkit-apple:
@@ -87,7 +71,25 @@ jobs:
       - name: Build libghostty-vt xcframework
         run: '[ -d app/WexKit/Vendor/GhosttyVt.xcframework ] || scripts/build-libghostty.sh'
 
-      - name: Test WexKit (macOS)
+      - name: Rust toolchain (for the end-to-end suite's server)
+        run: |
+          command -v rustup >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Cache server build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+          key: wexkit-server-${{ runner.os }}-${{ hashFiles('server/Cargo.lock', 'ghostty.pin') }}
+          restore-keys: wexkit-server-${{ runner.os }}-
+
+      - name: Build wex-server (macOS)
+        run: cargo build --locked -p wex-server --manifest-path server/Cargo.toml
+
+      - name: Test WexKit (macOS, includes the Swift client against the real server)
         run: swift test --package-path app/WexKit
 
       - name: Generate the Xcode project
