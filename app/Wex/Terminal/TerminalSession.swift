@@ -23,6 +23,7 @@ final class TerminalSession {
     @ObservationIgnored private var pump: Task<Void, Never>?
     @ObservationIgnored private var size: TerminalSize?
     @ObservationIgnored private var awaitingResync = false
+    @ObservationIgnored private let keys = try? KeyEncoder()
 
     init(server: ServerSession, block: BlockID) {
         self.server = server
@@ -45,14 +46,38 @@ final class TerminalSession {
         }
     }
 
-    /// Sends typed text, applying a latched Control key to a single character.
+    /// Sends text from the software keyboard.
     func type(_ text: String) {
-        var bytes = InputEncoder.text(text)
+        guard let character = text.first, text.count == 1 else {
+            press(KeyPress(key: .unidentified, text: text))
+            return
+        }
+        let key: KeyCode = switch character {
+        case "\n", "\r": .enter
+        case "\t": .tab
+        case " ": .space
+        case "a"..."z", "A"..."Z": .letter(character)
+        case "0"..."9": .digit(UInt8(character.wholeNumberValue ?? 0))
+        default: .unidentified
+        }
+        let modifiers: KeyModifiers = character.isUppercase ? .shift : []
+        let produced = key == .enter ? "\r" : text
+        press(KeyPress(key: key, modifiers: modifiers, text: produced, unshifted: text.lowercased().unicodeScalars.first))
+    }
+
+    /// Encodes a key press for the program's current modes (application cursor keys, Kitty
+    /// keyboard flags) as mirrored from the server, applying a latched Control key.
+    func press(_ press: KeyPress) {
+        var press = press
         if isControlLatched {
             isControlLatched = false
-            if let control = InputEncoder.control(text) { bytes = control }
+            press.modifiers.insert(.control)
         }
-        send(bytes)
+        if press.modifiers.contains(.control) {
+            // Control consumes the text; the encoder derives the control code from the key.
+            press.text = ""
+        }
+        send(keys?.encode(press, for: mirror.terminal) ?? Array(press.text.utf8))
     }
 
     func send(_ bytes: [UInt8]) {

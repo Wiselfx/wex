@@ -8,7 +8,7 @@ struct TerminalView: UIViewRepresentable {
         let view = TerminalUIView()
         view.mirror = session.mirror
         view.onText = { [session] in session.type($0) }
-        view.onBytes = { [session] in session.send($0) }
+        view.onKey = { [session] in session.press($0) }
         view.onGridSize = { [session] in session.gridChanged(to: $0) }
         return view
     }

@@ -10,7 +10,7 @@ import WexProtocol
 final class TerminalUIView: UIView, UIKeyInput {
     var mirror: BlockMirror?
     var onText: ((String) -> Void)?
-    var onBytes: (([UInt8]) -> Void)?
+    var onKey: ((KeyPress) -> Void)?
     var onGridSize: ((TerminalSize) -> Void)?
 
     private let painter = CellPainter(font: TerminalFont(size: 13))
@@ -131,7 +131,7 @@ final class TerminalUIView: UIView, UIKeyInput {
     }
 
     func deleteBackward() {
-        onBytes?(InputEncoder.key(.backspace))
+        onKey?(KeyPress(key: .backspace))
     }
 
     var autocorrectionType: UITextAutocorrectionType = .no
@@ -147,33 +147,56 @@ final class TerminalUIView: UIView, UIKeyInput {
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var unhandled = Set<UIPress>()
         for press in presses {
-            guard let key = press.key, let bytes = bytes(for: key) else {
+            guard let key = press.key, let keyPress = keyPress(for: key) else {
                 unhandled.insert(press)
                 continue
             }
-            onBytes?(bytes)
+            onKey?(keyPress)
         }
         if !unhandled.isEmpty {
             super.pressesBegan(unhandled, with: event)
         }
     }
 
-    private func bytes(for key: UIKey) -> [UInt8]? {
-        switch key.keyCode {
-        case .keyboardUpArrow: return InputEncoder.key(.up)
-        case .keyboardDownArrow: return InputEncoder.key(.down)
-        case .keyboardLeftArrow: return InputEncoder.key(.left)
-        case .keyboardRightArrow: return InputEncoder.key(.right)
-        case .keyboardEscape: return InputEncoder.key(.escape)
-        case .keyboardHome: return InputEncoder.key(.home)
-        case .keyboardEnd: return InputEncoder.key(.end)
-        case .keyboardPageUp: return InputEncoder.key(.pageUp)
-        case .keyboardPageDown: return InputEncoder.key(.pageDown)
-        default: break
+    /// Special keys and modified keys; plain typing goes through `insertText` instead.
+    private func keyPress(for key: UIKey) -> KeyPress? {
+        var modifiers: KeyModifiers = []
+        if key.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
+        if key.modifierFlags.contains(.control) { modifiers.insert(.control) }
+        if key.modifierFlags.contains(.alternate) { modifiers.insert(.alt) }
+        let special: KeyCode? = switch key.keyCode {
+        case .keyboardUpArrow: .up
+        case .keyboardDownArrow: .down
+        case .keyboardLeftArrow: .left
+        case .keyboardRightArrow: .right
+        case .keyboardEscape: .escape
+        case .keyboardHome: .home
+        case .keyboardEnd: .end
+        case .keyboardPageUp: .pageUp
+        case .keyboardPageDown: .pageDown
+        case .keyboardDeleteForward: .delete
+        case .keyboardTab: .tab
+        case .keyboardReturnOrEnter: .enter
+        case .keyboardDeleteOrBackspace: .backspace
+        default: nil
         }
-        if key.modifierFlags.contains(.control) {
-            return InputEncoder.control(key.charactersIgnoringModifiers.lowercased())
+        if let special {
+            let text = switch special {
+            case .tab: "\t"
+            case .enter: "\r"
+            default: ""
+            }
+            return KeyPress(key: special, modifiers: modifiers, text: text)
         }
-        return nil
+        // Command shortcuts belong to the system (copy, paste, ...).
+        guard !modifiers.isDisjoint(with: [.control, .alt]) else { return nil }
+        let base = key.charactersIgnoringModifiers.lowercased()
+        let code: KeyCode = switch base {
+        case "a"..."z" where base.count == 1: .letter(Character(base))
+        case "0"..."9" where base.count == 1: .digit(UInt8(base) ?? 0)
+        case " ": .space
+        default: .unidentified
+        }
+        return KeyPress(key: code, modifiers: modifiers, text: key.characters, unshifted: base.unicodeScalars.first)
     }
 }
