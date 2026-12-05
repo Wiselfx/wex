@@ -142,7 +142,7 @@ final class TerminalSettings {
         didSet { defaults.set(lightTheme, forKey: Key.lightTheme) }
     }
 
-    /// Imported themes: name to Ghostty theme text.
+    /// Imported and edited themes: name to Ghostty theme text.
     private(set) var importedThemes: [String: String] {
         didSet { defaults.set(importedThemes, forKey: Key.importedThemes) }
     }
@@ -168,8 +168,34 @@ final class TerminalSettings {
         importedThemes[name] = text
     }
 
+    /// Appearances that used it return to the default themes.
     func removeImportedTheme(named name: String) {
         importedThemes[name] = nil
+        if darkTheme == name { darkTheme = TerminalTheme.wexDark.name }
+        if lightTheme == name { lightTheme = TerminalTheme.wexLight.name }
+    }
+
+    /// Stores an edited theme. `original`: the name it had, removed when the name changed;
+    /// appearances that used it follow the new name.
+    func saveTheme(_ theme: TerminalTheme, replacing original: String?) {
+        if let original, original != theme.name, importedThemes[original] != nil {
+            importedThemes[original] = nil
+        }
+        importedThemes[theme.name] = theme.ghosttyText
+        if let original, original != theme.name {
+            if darkTheme == original { darkTheme = theme.name }
+            if lightTheme == original { lightTheme = theme.name }
+        }
+    }
+
+    /// Why `name` cannot name an edited theme, or nil. `original`: the name being edited.
+    func problem(withThemeName name: String, original: String?) -> String? {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { return String(localized: "The theme needs a name.") }
+        if themes.contains(where: { $0.name != original && $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+            return String(localized: "A theme named \(name) exists.")
+        }
+        return nil
     }
 
     func isImported(_ theme: TerminalTheme) -> Bool {

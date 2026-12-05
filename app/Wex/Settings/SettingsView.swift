@@ -42,12 +42,12 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink {
-                        ThemePicker(selection: $settings.darkTheme)
+                        ThemePicker(selection: $settings.darkTheme, dark: true)
                     } label: {
                         LabeledContent("Dark Appearance") { themeLabel(settings.darkTheme) }
                     }
                     NavigationLink {
-                        ThemePicker(selection: $settings.lightTheme)
+                        ThemePicker(selection: $settings.lightTheme, dark: false)
                     } label: {
                         LabeledContent("Light Appearance") { themeLabel(settings.lightTheme) }
                     }

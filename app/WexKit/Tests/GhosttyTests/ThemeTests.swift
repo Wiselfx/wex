@@ -62,4 +62,14 @@ struct BellTests {
         terminal.write(Array("a\u{07}b\u{07}".utf8))
         #expect(rings == 2)
     }
+
+    @Test func ghosttyTextRoundTrips() throws {
+        for theme in TerminalTheme.builtin {
+            #expect(try TerminalTheme(ghostty: theme.ghosttyText, name: theme.name) == theme)
+        }
+        var plain = TerminalTheme.wexDark
+        plain.cursor = nil
+        #expect(try TerminalTheme(ghostty: plain.ghosttyText, name: plain.name) == plain)
+        #expect(RGB(r: 1, g: 0xAB, b: 0).hex == "#01ab00")
+    }
 }

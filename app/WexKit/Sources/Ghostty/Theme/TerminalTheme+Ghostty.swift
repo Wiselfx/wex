@@ -40,7 +40,25 @@ extension TerminalTheme {
     }
 }
 
+extension TerminalTheme {
+    /// The theme as a Ghostty theme file, read back by ``init(ghostty:name:fallback:)``.
+    public var ghosttyText: String {
+        var lines = ["background = \(background.hex)", "foreground = \(foreground.hex)"]
+        if let cursor { lines.append("cursor-color = \(cursor.hex)") }
+        for (index, color) in palette.enumerated() {
+            lines.append("palette = \(index)=\(color.hex)")
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
 extension RGB {
+    /// `#rrggbb`, lowercase.
+    public var hex: String {
+        let digits = String(UInt32(r) << 16 | UInt32(g) << 8 | UInt32(b), radix: 16)
+        return "#" + String(repeating: "0", count: 6 - digits.count) + digits
+    }
+
     /// `#rrggbb` or `rrggbb`.
     public init?(hex: String) {
         let digits = hex.hasPrefix("#") ? hex.dropFirst() : Substring(hex)

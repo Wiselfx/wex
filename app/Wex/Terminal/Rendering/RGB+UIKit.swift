@@ -13,3 +13,13 @@ extension Color {
         self.init(uiColor: UIColor(color))
     }
 }
+
+extension RGB {
+    /// `color` in sRGB, clamped to 0–255 per channel; opacity dropped.
+    init(_ color: Color) {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        func byte(_ v: CGFloat) -> UInt8 { UInt8((min(max(v, 0), 1) * 255).rounded()) }
+        self.init(r: byte(r), g: byte(g), b: byte(b))
+    }
+}

@@ -1,11 +1,15 @@
 import Ghostty
 import SwiftUI
 
-/// Chooses a theme for one appearance. Imported themes can be removed by swiping.
+/// Chooses a theme for one appearance. Themes can be copied; imported and edited ones can
+/// also be edited and deleted (context menu, swipe).
 struct ThemePicker: View {
     @Environment(TerminalSettings.self) private var settings
     @Binding var selection: String
+    /// The appearance this picker is for: new themes start dark or light.
+    let dark: Bool
     @State private var isImporting = false
+    @State private var editing: ThemeEditor.Mode?
 
     var body: some View {
         List {
@@ -25,17 +29,37 @@ struct ThemePicker: View {
                 }
                 .swipeActions {
                     if settings.isImported(theme) {
-                        Button("Remove", role: .destructive) { settings.removeImportedTheme(named: theme.name) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { settings.removeImportedTheme(named: theme.name) }
+                        Button("Edit", systemImage: "slider.horizontal.3") { editing = .edit(theme) }
+                    }
+                }
+                .contextMenu {
+                    if settings.isImported(theme) {
+                        Button("Edit", systemImage: "slider.horizontal.3") { editing = .edit(theme) }
+                    }
+                    Button("Duplicate", systemImage: "plus.square.on.square") { editing = .duplicate(theme) }
+                    if settings.isImported(theme) {
+                        Button("Delete", systemImage: "trash", role: .destructive) { settings.removeImportedTheme(named: theme.name) }
                     }
                 }
             }
         }
         .navigationTitle("Theme")
         .toolbar {
-            Button("Import Ghostty Theme", systemImage: "square.and.arrow.down") { isImporting = true }
+            Menu("Add Theme", systemImage: "plus") {
+                Button("New Theme", systemImage: "paintpalette") { editing = .new(dark: dark) }
+                Button("Import Ghostty Theme", systemImage: "square.and.arrow.down") { isImporting = true }
+            }
         }
         .sheet(isPresented: $isImporting) {
             ThemeImportView { selection = $0 }
+        }
+        .sheet(item: $editing) { mode in
+            ThemeEditor(mode: mode) { name in
+                // New and copied themes are chosen; an edit keeps the current choice.
+                if case .edit = mode { return }
+                selection = name
+            }
         }
     }
 }
