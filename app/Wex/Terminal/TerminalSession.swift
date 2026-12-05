@@ -81,6 +81,13 @@ final class TerminalSession {
         send(keys?.encode(press, for: mirror.terminal) ?? Array(press.text.utf8))
     }
 
+    /// Pastes text the way the program asked for (bracketed or not), with control bytes
+    /// defused so a paste can't run commands by itself.
+    func paste(_ text: String) {
+        guard let terminal = mirror.terminal else { return }
+        send(terminal.encodePaste(text))
+    }
+
     private func send(_ bytes: [UInt8]) {
         // Typing returns to live output, as in Ghostty.
         if let terminal = mirror.terminal, !terminal.scrollbar.isAtBottom {

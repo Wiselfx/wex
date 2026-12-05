@@ -3,18 +3,20 @@ import UIKit
 import WexClient
 import WexProtocol
 
-/// Draws a block mirror's terminal and turns key presses into input.
+/// Shows a block mirror's terminal and takes touch and keyboard input.
 ///
 /// A display link drives frames: restore a little history, capture changed rows from the
 /// terminal (respecting synchronized-output holds), and render only when something changed.
-/// Rendering is Metal (`Rendering/`); this view only decides when.
-final class TerminalUIView: UIView, UIKeyInput {
+/// Rendering is Metal (`Rendering/`); this view only decides when. Keyboard and selection
+/// handling are extensions in `Input/`.
+final class TerminalUIView: UIView {
     var mirror: BlockMirror?
     var onText: ((String) -> Void)?
     var onKey: ((KeyPress) -> Void)?
     var onGridSize: ((TerminalSize) -> Void)?
+    var onPaste: ((String) -> Void)?
 
-    private let font = TerminalFont(size: 13)
+    let font = TerminalFont(size: 13)
     private lazy var renderer = TerminalRenderer(font: font)
     private var renderState: RenderState?
     private weak var boundTerminal: Terminal?
@@ -28,13 +30,28 @@ final class TerminalUIView: UIView, UIKeyInput {
     /// Frames in a row with nothing to draw; the display link sleeps after a few.
     private var idleTicks = 0
 
+    // Selection state (see TerminalUIView+Selection.swift).
+    var selectionAnchor: SelectionBounds?
+    lazy var editMenu = UIEditMenuInteraction(delegate: self)
+
+    // Keyboard state (see TerminalUIView+Keyboard.swift).
+    var composition = Composition()
+    let compositionLabel = UILabel()
+    weak var inputDelegate: (any UITextInputDelegate)?
+    var markedTextStyle: [NSAttributedString.Key: Any]?
+    lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = true
         backgroundColor = .black
         if let metalLayer { renderer?.configure(metalLayer) }
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(focus)))
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(selectText(_:))))
+        addInteraction(editMenu)
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(scrollHistory(_:))))
+        compositionLabel.isHidden = true
+        addSubview(compositionLabel)
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Terminal")
         accessibilityTraits = .allowsDirectInteraction
@@ -151,10 +168,6 @@ final class TerminalUIView: UIView, UIKeyInput {
 
     // MARK: Input
 
-    @objc private func focus() {
-        becomeFirstResponder()
-    }
-
     /// Dragging down reveals older history, a row per cell height.
     @objc private func scrollHistory(_ gesture: UIPanGestureRecognizer) {
         guard let terminal = mirror?.terminal else { return }
@@ -168,16 +181,30 @@ final class TerminalUIView: UIView, UIKeyInput {
         wake()
     }
 
-
     override var canBecomeFirstResponder: Bool { true }
-    var hasText: Bool { true }
 
-    func insertText(_ text: String) {
-        onText?(text)
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(copy(_:)): mirror?.terminal?.hasSelection ?? false
+        case #selector(paste(_:)): UIPasteboard.general.hasStrings
+        default: false
+        }
     }
 
-    func deleteBackward() {
-        onKey?(KeyPress(key: .backspace))
+    override func copy(_ sender: Any?) {
+        copySelection()
+    }
+
+    override func paste(_ sender: Any?) {
+        pasteClipboard()
+    }
+
+    /// The cursor's cell, in points.
+    var cursorFrame: CGRect {
+        guard let x = cursor?.x, let y = cursor?.y else {
+            return CGRect(x: 0, y: 0, width: font.cellWidth, height: font.cellHeight)
+        }
+        return CGRect(x: CGFloat(x) * font.cellWidth, y: CGFloat(y) * font.cellHeight, width: font.cellWidth, height: font.cellHeight)
     }
 
     var autocorrectionType: UITextAutocorrectionType = .no
@@ -191,6 +218,11 @@ final class TerminalUIView: UIView, UIKeyInput {
 
     /// Hardware keyboards: special keys and Control combinations.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        // While an input method composes, its keys (arrows, return) choose candidates.
+        guard composition.isEmpty else {
+            super.pressesBegan(presses, with: event)
+            return
+        }
         var unhandled = Set<UIPress>()
         for press in presses {
             guard let key = press.key, let keyPress = keyPress(for: key) else {
@@ -202,47 +234,5 @@ final class TerminalUIView: UIView, UIKeyInput {
         if !unhandled.isEmpty {
             super.pressesBegan(unhandled, with: event)
         }
-    }
-
-    /// Special keys and modified keys; plain typing goes through `insertText` instead.
-    private func keyPress(for key: UIKey) -> KeyPress? {
-        var modifiers: KeyModifiers = []
-        if key.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
-        if key.modifierFlags.contains(.control) { modifiers.insert(.control) }
-        if key.modifierFlags.contains(.alternate) { modifiers.insert(.alt) }
-        let special: KeyCode? = switch key.keyCode {
-        case .keyboardUpArrow: .up
-        case .keyboardDownArrow: .down
-        case .keyboardLeftArrow: .left
-        case .keyboardRightArrow: .right
-        case .keyboardEscape: .escape
-        case .keyboardHome: .home
-        case .keyboardEnd: .end
-        case .keyboardPageUp: .pageUp
-        case .keyboardPageDown: .pageDown
-        case .keyboardDeleteForward: .delete
-        case .keyboardTab: .tab
-        case .keyboardReturnOrEnter: .enter
-        case .keyboardDeleteOrBackspace: .backspace
-        default: nil
-        }
-        if let special {
-            let text = switch special {
-            case .tab: "\t"
-            case .enter: "\r"
-            default: ""
-            }
-            return KeyPress(key: special, modifiers: modifiers, text: text)
-        }
-        // Command shortcuts belong to the system (copy, paste, ...).
-        guard !modifiers.isDisjoint(with: [.control, .alt]) else { return nil }
-        let base = key.charactersIgnoringModifiers.lowercased()
-        let code: KeyCode = switch base {
-        case "a"..."z" where base.count == 1: .letter(Character(base))
-        case "0"..."9" where base.count == 1: .digit(UInt8(base) ?? 0)
-        case " ": .space
-        default: .unidentified
-        }
-        return KeyPress(key: code, modifiers: modifiers, text: key.characters, unshifted: base.unicodeScalars.first)
     }
 }

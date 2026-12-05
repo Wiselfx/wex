@@ -31,7 +31,11 @@ On top of them, the iOS app (`app/Wex/`) is UI only, one folder per screen:
 
 - `Hosts`: saved servers.
 - `Server`: one server's connection and its terminals.
-- `Terminal`: an open terminal. Its `Rendering/` folder is the only code that draws.
+- `Terminal`: an open terminal. `Rendering/` is the only code that draws; `Input/` is the
+  touch and keyboard: hardware keys, the key bar, UITextInput for input methods and
+  dictation (its document is just the text being composed; committed text goes to the
+  terminal), and long-press selection with Copy and Paste. Selection and paste encoding
+  themselves live in the Ghostty layer, where they're tested.
 
 Rendering is split so that almost all of it is testable without a GPU:
 

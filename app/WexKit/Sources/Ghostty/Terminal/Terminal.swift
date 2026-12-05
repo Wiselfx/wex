@@ -93,10 +93,20 @@ public final class Terminal {
 
     /// History and screen as plain text, trailing whitespace trimmed.
     public func plainText() throws(GhosttyError) -> String {
+        try format(selection: nil)
+    }
+
+    /// Plain text of the whole screen, or of `selection` with soft wraps joined.
+    func format(selection: UnsafeMutablePointer<GhosttySelection>?) throws(GhosttyError) -> String {
         var formatter: OpaquePointer?
         try check(ghostty_formatter_terminal_new(nil, &formatter, handle), "formatter_new")
         guard let formatter else { throw GhosttyError(GHOSTTY_OUT_OF_MEMORY, "formatter_new") }
         defer { ghostty_formatter_free(formatter) }
+        if let selection {
+            var unwrap = true
+            try check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap), "formatter_set")
+            try check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, selection), "formatter_set")
+        }
         var needed = 0
         let sizing = ghostty_formatter_format_buf(formatter, nil, 0, &needed)
         guard sizing == GHOSTTY_SUCCESS || sizing == GHOSTTY_OUT_OF_SPACE else {
