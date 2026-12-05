@@ -23,21 +23,26 @@ pub struct TailnetConfig {
     pub port: u16,
     /// Logins allowed in addition to the node's owner.
     pub allow: Vec<String>,
+    /// Admit every identified tailnet peer.
+    pub allow_members: bool,
     pub auth_key: Option<String>,
 }
 
-/// Who may connect: the owner of the node (once known) and an explicit allow-list.
+/// Who may connect: the owner of the node (once known), an explicit allow-list, or, with
+/// `members`, every peer the tailnet identifies (its access rules already admitted them).
 #[derive(Debug, Default)]
 pub struct Access {
     owner: RwLock<Option<String>>,
     allow: Vec<String>,
+    members: bool,
 }
 
 impl Access {
-    pub fn new(allow: Vec<String>) -> Access {
+    pub fn new(allow: Vec<String>, members: bool) -> Access {
         Access {
             owner: RwLock::new(None),
             allow,
+            members,
         }
     }
 
@@ -46,11 +51,17 @@ impl Access {
     }
 
     pub fn permits(&self, peer: &Peer) -> bool {
+        if self.members {
+            return true;
+        }
         let owner = self.owner.read().unwrap_or_else(|e| e.into_inner());
         owner.as_deref() == Some(peer.login.as_str()) || self.allow.contains(&peer.login)
     }
 
     fn describe(&self) -> String {
+        if self.members {
+            return "every tailnet member".into();
+        }
         let owner = self.owner.read().unwrap_or_else(|e| e.into_inner());
         let mut logins: Vec<&str> = owner.iter().map(String::as_str).collect();
         logins.extend(self.allow.iter().map(String::as_str));
@@ -82,7 +93,7 @@ pub fn start(config: &TailnetConfig) -> anyhow::Result<TailnetListener> {
     })?);
     let listener = node.listen(config.port)?;
     let api = node.local_api()?;
-    let access = Arc::new(Access::new(config.allow.clone()));
+    let access = Arc::new(Access::new(config.allow.clone(), config.allow_members));
     tracing::info!(
         "tailnet: starting {} (state in {})",
         config.hostname,
@@ -190,7 +201,7 @@ mod tests {
 
     #[test]
     fn owner_and_allow_list() {
-        let access = Access::new(vec!["friend@example.com".into()]);
+        let access = Access::new(vec!["friend@example.com".into()], false);
         assert!(
             !access.permits(&peer("me@example.com")),
             "owner unknown yet"
@@ -204,12 +215,19 @@ mod tests {
 
     #[test]
     fn tagged_node_allows_only_the_list() {
-        let access = Access::new(vec![]);
+        let access = Access::new(vec![], false);
         access.set_owner(None);
         assert!(!access.permits(&peer("me@example.com")));
         assert_eq!(
             access.describe(),
             "nobody (tagged node, empty --tailnet-allow)"
         );
+    }
+
+    #[test]
+    fn members_admits_every_identified_peer() {
+        let access = Access::new(vec![], true);
+        assert!(access.permits(&peer("anyone@example.com")));
+        assert_eq!(access.describe(), "every tailnet member");
     }
 }

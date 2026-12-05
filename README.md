@@ -48,6 +48,8 @@ Default listeners: `tcp://127.0.0.1:7650` and `unix://$XDG_STATE_HOME/wex/server
 | `--tailnet-port PORT` | Tailnet port. Default 80. |
 | `--tailnet-dir DIR` | Node state. Default `$XDG_STATE_HOME/wex/tailnet/HOSTNAME`. |
 | `--tailnet-allow LOGIN` | Admit LOGIN in addition to the node owner. Repeatable. |
+| `--tailnet-allow-members` | Admit every tailnet member the tailnet's access rules let through. |
+| `--tailnet-auth-key-file FILE` | One-time auth key for first enrollment, read from FILE (`-`: stdin). |
 | `--command PROG ARGS...` | Program for new blocks. Default: login shell. |
 | `--scrollback-mib N` | History budget per block. Default 64. |
 | `--max-blocks N` | Default 64. |
@@ -62,7 +64,8 @@ tailnet, independent of any system `tailscaled`, and needs no `tailscale serve`.
 
 Login, once per state directory:
 
-- `TS_AUTHKEY` set: unattended.
+- `--tailnet-auth-key-file`: unattended. The key is never taken from the command line or the
+  environment, which other processes can read. Only the first enrollment uses it.
 - Otherwise: the server logs `tailnet: login required: URL`. Opening URL and approving the
   device completes login. Until then tsnet repeats the same URL on stderr.
 
@@ -70,8 +73,9 @@ Once running, the server logs `tailnet: up at http://HOSTNAME.TAILNET.ts.net/`.
 
 Admission. Each tailnet connection is identified through the node's LocalAPI (`whois`)
 before any request is read. Admitted: the login that owns the node, and `--tailnet-allow`
-logins. All others are closed and logged. A tagged node has no owner; only
-`--tailnet-allow` applies.
+logins; with `--tailnet-allow-members`, every identified member. All others are closed and
+logged. A tagged node has no owner; only `--tailnet-allow` and `--tailnet-allow-members`
+apply.
 
 Funnel is never enabled.
 

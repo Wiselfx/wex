@@ -21,8 +21,8 @@ struct Args {
     #[arg(long = "listen")]
     listen: Vec<String>,
 
-    /// Join the tailnet as device HOSTNAME and serve on it. Login: TS_AUTHKEY, or the URL
-    /// printed at startup.
+    /// Join the tailnet as device HOSTNAME and serve on it. Login: --tailnet-auth-key-file, or
+    /// the URL printed at startup.
     #[arg(long, value_name = "HOSTNAME")]
     tailnet: Option<String>,
 
@@ -38,6 +38,15 @@ struct Args {
     /// Repeatable. Required for tagged nodes, which have no owner.
     #[arg(long, value_name = "LOGIN")]
     tailnet_allow: Vec<String>,
+
+    /// Admit every tailnet member the tailnet's access rules let through, not only the owner.
+    #[arg(long)]
+    tailnet_allow_members: bool,
+
+    /// One-time auth key for the node's first enrollment, read from FILE (`-`: stdin). Not
+    /// accepted on the command line or in the environment, where other processes can read it.
+    #[arg(long, value_name = "FILE")]
+    tailnet_auth_key_file: Option<PathBuf>,
 
     /// Scrollback budget per block in MiB (uncompressed page size; history is kept compressed).
     #[arg(long, default_value_t = 64)]
@@ -204,12 +213,34 @@ fn serve_tailnet(
             .unwrap_or_else(|| state_dir().join("tailnet").join(hostname)),
         port: args.tailnet_port,
         allow: args.tailnet_allow.clone(),
-        auth_key: std::env::var("TS_AUTHKEY").ok().filter(|k| !k.is_empty()),
+        allow_members: args.tailnet_allow_members,
+        auth_key: args
+            .tailnet_auth_key_file
+            .as_deref()
+            .map(read_auth_key)
+            .transpose()?,
     };
     let listener = wex_server::tailnet::start(&config)?;
     let routes = routes.clone();
     servers.spawn(async move { axum::serve(listener, routes).await });
     Ok(())
+}
+
+#[cfg(feature = "tailnet")]
+fn read_auth_key(path: &std::path::Path) -> anyhow::Result<String> {
+    use std::io::Read;
+    let mut key = String::new();
+    if path == std::path::Path::new("-") {
+        std::io::stdin().read_to_string(&mut key)?;
+    } else {
+        key = std::fs::read_to_string(path)
+            .with_context(|| format!("--tailnet-auth-key-file {}", path.display()))?;
+    }
+    let key = key.trim().to_owned();
+    if key.is_empty() {
+        bail!("--tailnet-auth-key-file: empty key");
+    }
+    Ok(key)
 }
 
 #[cfg(not(feature = "tailnet"))]

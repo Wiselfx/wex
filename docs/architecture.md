@@ -133,8 +133,9 @@ Server listeners: loopback TCP, Unix socket, and with `--tailnet`, an embedded T
 
 Tailnet admission: for each accepted connection, `whois` on the node's LocalAPI (loopback,
 per-process credential) yields the peer's login. Admitted: the node owner's login and
-`--tailnet-allow` logins. Others are closed before any request is read. Funnel is never
-enabled.
+`--tailnet-allow` logins; with `--tailnet-allow-members`, every identified peer. Others are
+closed before any request is read. Funnel is never enabled. The auth key is read from a file
+or stdin only.
 
 App side: TailscaleKit, libtailscale at the server's pin, as an in-app node named
 `wex-iphone`. Started on first connection to a tailnet host, and at launch once enabled.
