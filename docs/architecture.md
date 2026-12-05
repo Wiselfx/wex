@@ -24,15 +24,24 @@ each has one job:
 | Layer | Rust (`server/crates/`) | Swift (`app/WexKit/Sources/`) | Job |
 |---|---|---|---|
 | Wire | `wex-protocol` | `WexProtocol` | Message and frame types, snapshot record framing. No I/O, no libghostty. |
-| Terminal | `wex-term` | `Ghostty` | libghostty-vt wrappers: engine and snapshots (server); terminal, snapshot restore, render state, key encoding (app). |
+| Terminal | `wex-term` | `Ghostty` | libghostty-vt wrappers: engine and snapshots (server); terminal, snapshot restore, render state, frame layout, key encoding (app). |
 | Service | `wex-server` | `WexClient` | Networking and lifecycles: blocks, channels, backpressure (server); connections, block mirror, reconnecting link (app). |
 
 On top of them, the iOS app (`app/Wex/`) is UI only, one folder per screen:
 
 - `Hosts`: saved servers.
 - `Server`: one server's connection and its terminals.
-- `Terminal`: an open terminal. Its `Rendering/` folder is the only code that draws, so
-  swapping renderers (Core Text → Metal) replaces that one folder.
+- `Terminal`: an open terminal. Its `Rendering/` folder is the only code that draws.
+
+Rendering is split so that almost all of it is testable without a GPU:
+
+1. `RenderState` (Ghostty layer) captures what changed in the terminal.
+2. `FrameLayout` (Ghostty layer, unit-tested) decides what to draw, in cells: resolved
+   colors (inverse, selection), faint text, wide characters, decorations, cursor shape.
+3. `QuadBuilder` (app) turns cells into pixel quads, the only place that knows where an
+   underline sits in a cell.
+4. `TerminalRenderer` (app) rasterizes each glyph once into an atlas and draws every quad
+   in one instanced Metal call.
 
 The app has no networking or protocol logic of its own: everything that can be tested
 without a screen lives in WexKit.

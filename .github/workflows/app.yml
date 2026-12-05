@@ -59,6 +59,9 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Metal toolchain (compiles the app's shaders)
+        run: xcrun metal --version 2>/dev/null || xcodebuild -downloadComponent MetalToolchain
+
       - name: Install Zig
         run: echo "$(scripts/install-zig.sh "$RUNNER_TEMP/zig")" >> "$GITHUB_PATH"
 

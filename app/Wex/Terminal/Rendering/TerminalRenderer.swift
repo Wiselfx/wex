@@ -1,0 +1,87 @@
+import Ghostty
+import Metal
+import QuartzCore
+
+/// Draws ``FrameLayout``s into a Metal layer: one instanced draw of solid and glyph quads.
+@MainActor
+final class TerminalRenderer {
+    let font: TerminalFont
+    private let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+    private var atlas: GlyphAtlas?
+    private var scale: CGFloat = 0
+
+    init?(font: TerminalFont) {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue(),
+              let library = device.makeDefaultLibrary() else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "quad_vertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "quad_fragment")
+        let color = descriptor.colorAttachments[0]
+        color?.pixelFormat = Self.pixelFormat
+        color?.isBlendingEnabled = true
+        color?.sourceRGBBlendFactor = .one
+        color?.sourceAlphaBlendFactor = .one
+        color?.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        color?.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
+        self.font = font
+        self.device = device
+        self.queue = queue
+        self.pipeline = pipeline
+    }
+
+    static let pixelFormat = MTLPixelFormat.bgra8Unorm
+
+    func configure(_ layer: CAMetalLayer) {
+        layer.device = device
+        layer.pixelFormat = Self.pixelFormat
+        layer.framebufferOnly = true
+        layer.isOpaque = true
+    }
+
+    func draw(_ frame: FrameLayout, in layer: CAMetalLayer) {
+        let scale = layer.contentsScale
+        if scale != self.scale || atlas == nil {
+            self.scale = scale
+            atlas = GlyphAtlas(device: device, font: font, scale: scale)
+        }
+        guard let atlas, layer.drawableSize.width > 0, layer.drawableSize.height > 0 else { return }
+        let quads = buildQuads(frame, atlas: atlas, metrics: CellMetrics(font: font, scale: scale))
+        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        let background = frame.background.simd()
+        pass.colorAttachments[0].clearColor = MTLClearColor(
+            red: Double(background.x), green: Double(background.y), blue: Double(background.z), alpha: 1
+        )
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        if !quads.isEmpty, let buffer = quads.withUnsafeBytes({ bytes in
+            bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
+        }) {
+            var viewport = SIMD2(Float(layer.drawableSize.width), Float(layer.drawableSize.height))
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+            encoder.setFragmentTexture(atlas.texture, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: quads.count)
+        }
+        encoder.endEncoding()
+        commands.present(drawable)
+        commands.commit()
+    }
+
+    /// If the atlas filled up and started over while building, earlier glyphs point at
+    /// reused slots; building once more against the fresh atlas fixes that.
+    private func buildQuads(_ frame: FrameLayout, atlas: GlyphAtlas, metrics: CellMetrics) -> [QuadInstance] {
+        let builder = QuadBuilder(metrics: metrics) { atlas.entry(for: $0) }
+        let generation = atlas.generation
+        let quads = builder.quads(for: frame)
+        return atlas.generation == generation ? quads : builder.quads(for: frame)
+    }
+}

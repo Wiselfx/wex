@@ -6,14 +6,16 @@ import WexProtocol
 /// Draws a block mirror's terminal and turns key presses into input.
 ///
 /// A display link drives frames: restore a little history, capture changed rows from the
-/// terminal (respecting synchronized-output holds), and redraw only when something changed.
+/// terminal (respecting synchronized-output holds), and render only when something changed.
+/// Rendering is Metal (`Rendering/`); this view only decides when.
 final class TerminalUIView: UIView, UIKeyInput {
     var mirror: BlockMirror?
     var onText: ((String) -> Void)?
     var onKey: ((KeyPress) -> Void)?
     var onGridSize: ((TerminalSize) -> Void)?
 
-    private let painter = CellPainter(font: TerminalFont(size: 13))
+    private let font = TerminalFont(size: 13)
+    private lazy var renderer = TerminalRenderer(font: font)
     private var renderState: RenderState?
     private weak var boundTerminal: Terminal?
     private var rows: [RenderRow] = []
@@ -29,13 +31,18 @@ final class TerminalUIView: UIView, UIKeyInput {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = true
-        contentMode = .redraw
+        backgroundColor = .black
+        if let metalLayer { renderer?.configure(metalLayer) }
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(focus)))
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(scrollHistory(_:))))
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Terminal")
         accessibilityTraits = .allowsDirectInteraction
     }
+
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    private var metalLayer: CAMetalLayer? { layer as? CAMetalLayer }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
@@ -49,6 +56,7 @@ final class TerminalUIView: UIView, UIKeyInput {
         displayLink?.invalidate()
         displayLink = nil
         guard window != nil else { return }
+        metalLayer?.contentsScale = traitCollection.displayScale
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
@@ -58,8 +66,15 @@ final class TerminalUIView: UIView, UIKeyInput {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let font = painter.font
         let scale = traitCollection.displayScale
+        if let metalLayer {
+            metalLayer.contentsScale = scale
+            let drawable = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+            if metalLayer.drawableSize != drawable {
+                metalLayer.drawableSize = drawable
+                render()
+            }
+        }
         let grid = TerminalSize(
             cols: UInt16(clamping: Int(bounds.width / font.cellWidth)),
             rows: UInt16(clamping: Int(bounds.height / font.cellHeight)),
@@ -124,18 +139,14 @@ final class TerminalUIView: UIView, UIKeyInput {
         colors = renderState.colors
         cursor = renderState.cursor
         renderState.markClean()
-        setNeedsDisplay()
+        render()
         return true
     }
 
-    override func draw(_ rect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-        guard let colors, let cursor else {
-            context.setFillColor(UIColor.black.cgColor)
-            context.fill(bounds)
-            return
-        }
-        painter.draw(rows: rows, colors: colors, cursor: cursor, in: context)
+    private func render() {
+        guard let colors, let cursor, let metalLayer, let renderer else { return }
+        let columns = rows.first?.cells.count ?? 0
+        renderer.draw(FrameLayout(rows: rows, columns: columns, colors: colors, cursor: cursor), in: metalLayer)
     }
 
     // MARK: Input
@@ -150,9 +161,9 @@ final class TerminalUIView: UIView, UIKeyInput {
         if gesture.state == .began { panRemainder = 0 }
         panRemainder += gesture.translation(in: self).y
         gesture.setTranslation(.zero, in: self)
-        let rows = Int(panRemainder / painter.font.cellHeight)
+        let rows = Int(panRemainder / font.cellHeight)
         guard rows != 0 else { return }
-        panRemainder -= CGFloat(rows) * painter.font.cellHeight
+        panRemainder -= CGFloat(rows) * font.cellHeight
         terminal.scrollViewport(.rows(-rows))
         wake()
     }
