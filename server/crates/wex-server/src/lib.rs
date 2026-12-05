@@ -19,7 +19,10 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Request, State},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::{get, put},
 };
 use wex_protocol::{API_REVISION, CONTROL_PATH, DATA_PATH, SNAPSHOT_FORMAT};
@@ -66,7 +69,19 @@ pub fn router(app: Arc<App>) -> Router {
         .route(UPLOAD_PATH, put(upload::put))
         .route(DOWNLOAD_PATH, get(download::get))
         .route("/api/health", get(health))
+        .layer(middleware::from_fn(refuse_browsers))
         .with_state(app)
+}
+
+/// Refuses requests that carry `Origin`: browsers send it on every WebSocket handshake and
+/// cross-origin request, Wex clients never do. Without this, any web page open on a machine
+/// that reaches the server (its loopback included) could open the control socket and run
+/// commands.
+async fn refuse_browsers(request: Request, next: Next) -> Response {
+    if request.headers().contains_key(header::ORIGIN) {
+        return (StatusCode::FORBIDDEN, "browser requests are refused\n").into_response();
+    }
+    next.run(request).await
 }
 
 /// Server identity, and `url` (the tailnet address) for `wex-server pair`.

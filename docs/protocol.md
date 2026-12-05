@@ -3,6 +3,10 @@
 Two WebSocket channels. Constants: `wex-protocol` (Rust), `WexProtocol` (Swift). Golden
 examples of every message: `protocol/fixtures/`, checked by both test suites.
 
+Requests with an `Origin` header get 403: browsers send it on every WebSocket handshake
+and cross-origin request, Wex clients never do. A web page open on a machine that reaches
+the server, its loopback included, therefore cannot use it.
+
 ## Control: `GET /api/control`, subprotocol `wex.control.v1`
 
 JSON text messages.

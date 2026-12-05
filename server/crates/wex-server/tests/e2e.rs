@@ -540,6 +540,27 @@ async fn shell_session_round_trip() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn browser_requests_are_refused() {
+    let (addr, _app) = start_server().await;
+    let mut req = format!("ws://{addr}/api/control")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(CONTROL_SUBPROTOCOL),
+    );
+    req.headers_mut()
+        .insert("Origin", HeaderValue::from_static("https://example.com"));
+    match connect_async(req).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(resp)) => assert_eq!(resp.status(), 403),
+        other => panic!("expected 403, got {:?}", other.map(|(_, r)| r.status())),
+    }
+    // The same handshake without Origin works.
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn undoable_closes_hold_the_block_until_reopened() {
     let (addr, app) = start_server().await;
     let mut c = Control::connect(addr).await;
