@@ -32,6 +32,21 @@ final class TerminalUIView: UIView {
             render()
         }
     }
+    /// Cursor, scrolling, tap and selection settings.
+    var preferences = TerminalPreferences() {
+        didSet {
+            guard preferences != oldValue else { return }
+            cursorAppearanceChanged()
+        }
+    }
+    /// Default colors, applied to the mirrored terminal.
+    var theme = TerminalTheme.wexDark {
+        didSet {
+            guard theme != oldValue else { return }
+            boundTerminal?.apply(theme)
+            contentChanged()
+        }
+    }
     /// A pinch ended at this font size.
     var onFontSize: ((CGFloat) -> Void)?
     private var pinchStartSize: CGFloat?
@@ -53,6 +68,7 @@ final class TerminalUIView: UIView {
     private var placement = SmoothScroll.Placement(top: 0, shift: 0, edge: nil)
     /// The viewport top this view last set; any other value means something else moved it.
     private var requestedTop: Int?
+    private var lastBell: CFTimeInterval = 0
     /// See ``anchor(for:)``.
     private var anchorOffset: CGFloat = 0
     private lazy var mouseEncoder = try? MouseEncoder()
@@ -85,7 +101,7 @@ final class TerminalUIView: UIView {
         backgroundColor = .black
         if let metalLayer {
             renderer?.configure(metalLayer)
-            // No stretching while the bounds animate (keyboard); new frames follow the layout.
+            // No stretching while the bounds animate (keyboard); see `render()`.
             metalLayer.contentsGravity = .topLeft
         }
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
@@ -130,8 +146,8 @@ final class TerminalUIView: UIView {
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
-        if let cursor { restartBlink(for: cursor) }
         becomeFirstResponder()
+        cursorAppearanceChanged()
     }
 
     override func layoutSubviews() {
@@ -210,11 +226,15 @@ final class TerminalUIView: UIView {
 
     private func bind(_ terminal: Terminal) {
         boundTerminal = terminal
+        terminal.apply(theme)
         renderState = try? RenderState()
         rows = []
         holdPolicy = RenderHoldPolicy()
         smoothScroll.forget()
         requestedTop = nil
+        terminal.onBell = { [weak self] in
+            MainActor.assumeIsolated { self?.ringBell() }
+        }
         terminal.onRenderHold = { [weak self, weak terminal] held in
             MainActor.assumeIsolated {
                 guard let self, let terminal else { return }
@@ -235,8 +255,9 @@ final class TerminalUIView: UIView {
             }
         }
         colors = renderState.colors
-        if renderState.cursor != cursor { restartBlink(for: renderState.cursor) }
+        let cursorMoved = renderState.cursor != cursor
         cursor = renderState.cursor
+        if cursorMoved { restartBlink() }
         renderState.markClean()
         if !terminal.isAlternateScreen {
             smoothScroll.store(rows, top: Int(clamping: terminal.scrollbar.offset))
@@ -246,9 +267,16 @@ final class TerminalUIView: UIView {
     }
 
     private func render() {
-        guard var cursor, let colors, let metalLayer, let renderer else { return }
+        guard let shownCursor, let colors, let metalLayer, let renderer else { return }
+        var cursor = shownCursor
         if cursor.blinking, !cursorBlinkOn { cursor.visible = false }
         anchorOffset = anchor(for: cursor)
+        // While the bounds animate (keyboard), the frame already has the final size. Pinned
+        // to the bottom edge when the cursor line is at the bottom, it rides on the keyboard;
+        // otherwise it stays at the top.
+        let fittingRows = Int((bounds.height - gridOrigin.y) / font.cellHeight)
+        let atBottom = anchorOffset > 0 || cursor.y.map { $0 >= fittingRows - 1 } ?? false
+        metalLayer.contentsGravity = atBottom ? .bottomLeft : .topLeft
         let columns = rows.first?.cells.count ?? 0
         let drawn = smoothScroll.rows(rows, placement: placement)
         // Whole device pixels: glyphs sample the atlas 1:1.
@@ -281,12 +309,23 @@ final class TerminalUIView: UIView {
         return cursorBottom > bounds.height ? overflow : 0
     }
 
-    /// The cursor moved or changed: show it, then blink if the program asked for it.
-    private func restartBlink(for cursor: RenderCursor) {
+    /// The cursor as drawn: the terminal's, with the preferences and focus applied.
+    private var shownCursor: RenderCursor? {
+        cursor.map { preferences.apply(to: $0, focused: isFirstResponder) }
+    }
+
+    /// Focus or preferences changed how the cursor looks.
+    private func cursorAppearanceChanged() {
+        restartBlink()
+        render()
+    }
+
+    /// The cursor moved or changed: show it, then blink if it blinks.
+    private func restartBlink() {
         cursorBlinkOn = true
         blinkTimer?.invalidate()
         blinkTimer = nil
-        guard cursor.blinking, cursor.visible, window != nil else { return }
+        guard let cursor = shownCursor, cursor.blinking, cursor.visible, window != nil else { return }
         let timer = Timer(timeInterval: Self.blinkInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -296,6 +335,27 @@ final class TerminalUIView: UIView {
         }
         RunLoop.main.add(timer, forMode: .common)
         blinkTimer = timer
+    }
+
+    /// The bell: a tap of the haptic engine and a brief flash, at most every 0.3 s.
+    private func ringBell() {
+        let now = CACurrentMediaTime()
+        guard now - lastBell > 0.3 else { return }
+        lastBell = now
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        let flash = CALayer()
+        flash.frame = bounds
+        flash.backgroundColor = UIColor.white.withAlphaComponent(0.12).cgColor
+        flash.opacity = 0
+        layer.addSublayer(flash)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { flash.removeFromSuperlayer() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.25
+        flash.add(fade, forKey: "fade")
+        CATransaction.commit()
     }
 
     // MARK: Scrolling
@@ -323,7 +383,8 @@ final class TerminalUIView: UIView {
         if external { smoothScroll.forget() }
         let snap = external && (!scrollSurface.isMoving || (bar.isAtBottom && !scrollSurface.isTracking))
         scrollSurface.showHistory(maxTop: maxTop, cellHeight: font.cellHeight, moveTo: snap ? top : nil)
-        placement = smoothScroll.place(position: scrollSurface.position(cellHeight: font.cellHeight), count: count, maxTop: maxTop)
+        let position = scrollSurface.position(cellHeight: font.cellHeight)
+        placement = smoothScroll.place(position: preferences.smoothScrolling ? position : position.rounded(), count: count, maxTop: maxTop)
         if placement.top >= maxTop {
             // The bottom is "follow live output", not a pinned row.
             if !bar.isAtBottom { terminal.scrollViewport(.bottom) }
@@ -410,6 +471,20 @@ final class TerminalUIView: UIView {
     // MARK: Input
 
     override var canBecomeFirstResponder: Bool { true }
+
+    @discardableResult
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { cursorAppearanceChanged() }
+        return became
+    }
+
+    @discardableResult
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { cursorAppearanceChanged() }
+        return resigned
+    }
 
     override var inputAccessoryView: UIView? { keyBar }
 

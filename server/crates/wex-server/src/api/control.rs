@@ -145,6 +145,19 @@ fn handle(
             Ok(()) => Response::ok(id, &Empty {}),
             Err(e) => host_error(id, e),
         },
+        Call::BlockRename(r) => match app.host.get(r.block) {
+            Ok(h) => {
+                let name: String = r
+                    .name
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(100)
+                    .collect();
+                h.send(BlockCmd::Rename(name));
+                Response::ok(id, &Empty {})
+            }
+            Err(e) => host_error(id, e),
+        },
         Call::BlockAttach(r) => match app.host.get(r.block) {
             Ok(h) => {
                 if let Some(size) = r.size {

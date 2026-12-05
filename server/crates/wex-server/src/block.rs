@@ -42,6 +42,10 @@ pub const OVERFLOW_BYTES: usize = 1024 * 1024;
 const RESUME_BYTES: usize = 64 * 1024;
 const TICK: Duration = Duration::from_millis(50);
 const READ_BUF: usize = 64 * 1024;
+/// How often the foreground process is looked up.
+const PROCESS_POLL: Duration = Duration::from_millis(500);
+/// Bell events per block are at most this frequent.
+const BELL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// What a data socket receives from its block.
 #[derive(Debug)]
@@ -78,6 +82,7 @@ pub enum BlockCmd {
     Attach(Subscriber),
     Resync(u64),
     Detach(u64),
+    Rename(String),
     Close,
 }
 
@@ -156,8 +161,11 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
     let info = Arc::new(Mutex::new(BlockInfo {
         id: spec.id,
         command: spec.command.clone(),
+        name: String::new(),
         title: String::new(),
         pwd: spec.cwd.clone().unwrap_or_default(),
+        process: String::new(),
+        activity: Default::default(),
         cols: spec.engine.cols,
         rows: spec.engine.rows,
         state: BlockState::Running,
@@ -267,6 +275,8 @@ impl ActorParts {
             exit_code: None,
             exited_reported: false,
             closing: false,
+            process_checked: None,
+            last_bell: None,
         }
     }
 }
@@ -284,6 +294,9 @@ struct Actor {
     exit_code: Option<i32>,
     exited_reported: bool,
     closing: bool,
+    /// When the foreground process was last looked up; `None` forces a lookup.
+    process_checked: Option<Instant>,
+    last_bell: Option<Instant>,
 }
 
 impl Actor {
@@ -308,6 +321,7 @@ impl Actor {
             }
             self.maybe_report_exit();
             self.resume_overflowed();
+            self.check_process();
             // Compress history while idle, in small steps.
             if idle && last_compress.elapsed() >= Duration::from_secs(1) {
                 let _ = self.engine.compress_step();
@@ -349,9 +363,20 @@ impl Actor {
         if !fx.replies.is_empty() {
             let _ = self.write_tx.send(fx.replies);
         }
-        if fx.metadata_changed {
+        if fx.metadata_changed || fx.activity_changed {
             self.update_info();
             self.events.emit(EventKind::BlockUpdated { block: self.id });
+        }
+        for n in fx.notifications {
+            self.events.emit(EventKind::BlockNotification {
+                block: self.id,
+                title: n.title,
+                body: n.body,
+            });
+        }
+        if fx.bell && self.last_bell.is_none_or(|t| t.elapsed() >= BELL_INTERVAL) {
+            self.last_bell = Some(Instant::now());
+            self.events.emit(EventKind::BlockBell { block: self.id });
         }
         let frame = ServerFrame::Output { offset, bytes };
         self.broadcast(&frame);
@@ -363,6 +388,12 @@ impl Actor {
                 if self.exit_code.is_none() {
                     let _ = self.write_tx.send(bytes);
                 }
+                // Typing often starts or ends a program.
+                self.process_checked = None;
+            }
+            BlockCmd::Rename(name) => {
+                self.info.lock().unwrap_or_else(|e| e.into_inner()).name = name;
+                self.events.emit(EventKind::BlockUpdated { block: self.id });
             }
             BlockCmd::Resize {
                 cols,
@@ -489,10 +520,13 @@ impl Actor {
         }
         let Some(code) = self.exit_code else { return };
         self.exited_reported = true;
+        self.engine.program_exited();
         {
             let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
             info.state = BlockState::Exited;
             info.exit_code = Some(code);
+            info.process.clear();
+            info.activity = self.engine.activity();
         }
         self.broadcast(&ServerFrame::Exited { code });
         self.events.emit(EventKind::BlockExited {
@@ -510,6 +544,31 @@ impl Actor {
         }
         info.cols = self.engine.cols();
         info.rows = self.engine.rows();
+        info.activity = self.engine.activity();
+    }
+
+    /// Looks up the foreground process at most every [`PROCESS_POLL`] (at once after input)
+    /// and reports a change.
+    fn check_process(&mut self) {
+        if self.exit_code.is_some()
+            || self
+                .process_checked
+                .is_some_and(|t| t.elapsed() < PROCESS_POLL)
+        {
+            return;
+        }
+        self.process_checked = Some(Instant::now());
+        let name = self
+            .master
+            .process_group_leader()
+            .map(crate::process::name)
+            .unwrap_or_default();
+        let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        if info.process != name {
+            info.process = name;
+            drop(info);
+            self.events.emit(EventKind::BlockUpdated { block: self.id });
+        }
     }
 }
 

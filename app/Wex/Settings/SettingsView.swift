@@ -1,0 +1,124 @@
+import Ghostty
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(TerminalSettings.self) private var settings
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(ActivityNotifier.enabledKey) private var notifies = true
+
+    var body: some View {
+        @Bindable var settings = settings
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Font", selection: $settings.fontFamily) {
+                        ForEach(TerminalFontFamily.allCases) { family in
+                            Text(family.name).tag(family)
+                        }
+                    }
+                    Stepper(value: $settings.fontSize, in: Double(TerminalFont.sizes.lowerBound)...Double(TerminalFont.sizes.upperBound), step: 1) {
+                        LabeledContent("Size", value: settings.fontSize, format: .number)
+                    }
+                    FontSample(font: settings.font)
+                } header: {
+                    Text("Font")
+                } footer: {
+                    Text("Pinching a terminal also changes the size.")
+                }
+
+                Section {
+                    NavigationLink {
+                        ThemePicker(selection: $settings.darkTheme)
+                    } label: {
+                        LabeledContent("Dark Appearance") { themeLabel(settings.darkTheme) }
+                    }
+                    NavigationLink {
+                        ThemePicker(selection: $settings.lightTheme)
+                    } label: {
+                        LabeledContent("Light Appearance") { themeLabel(settings.lightTheme) }
+                    }
+                } header: {
+                    Text("Theme")
+                } footer: {
+                    Text("The terminal follows the system appearance.")
+                }
+
+                Section("Cursor") {
+                    Picker("Style", selection: $settings.cursorStyle) {
+                        Text("Program's Choice").tag(TerminalPreferences.CursorStyle.program)
+                        Text("Block").tag(TerminalPreferences.CursorStyle.block)
+                        Text("Bar").tag(TerminalPreferences.CursorStyle.bar)
+                        Text("Underline").tag(TerminalPreferences.CursorStyle.underline)
+                    }
+                    Picker("Blink", selection: $settings.cursorBlink) {
+                        Text("Program's Choice").tag(TerminalPreferences.CursorBlink.program)
+                        Text("On").tag(TerminalPreferences.CursorBlink.on)
+                        Text("Off").tag(TerminalPreferences.CursorBlink.off)
+                    }
+                }
+
+                Section {
+                    Toggle("Smooth Scrolling", isOn: $settings.smoothScrolling)
+                    Toggle("Copy on Selection", isOn: $settings.copiesOnSelect)
+                } header: {
+                    Text("Scrolling and Selection")
+                } footer: {
+                    Text("Smooth scrolling moves history by pixels instead of whole lines. Full-screen programs always scroll by lines.")
+                }
+
+                Section {
+                    Toggle("Open Keyboard on Tap", isOn: $settings.opensKeyboardOnTap)
+                    Toggle("Key Bar Haptics", isOn: $settings.keyBarHaptics)
+                } header: {
+                    Text("Keyboard")
+                } footer: {
+                    Text("With Open Keyboard on Tap off, the keyboard button in the toolbar opens the keyboard.")
+                }
+
+                Section {
+                    Toggle("Activity Notifications", isOn: $notifies)
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("Notifies when a program in a terminal that is not on screen waits for input, finishes or fails, and when a program sends a notification.")
+                }
+
+                Section("About") {
+                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    NavigationLink("Licenses") { LicensesView() }
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+extension SettingsView {
+    private func themeLabel(_ name: String) -> some View {
+        HStack {
+            Text(name)
+            ThemeSwatch(theme: settings.themes.first { $0.name == name } ?? .wexDark)
+        }
+    }
+}
+
+/// A few lines in the chosen font, on the terminal's background.
+private struct FontSample: View {
+    let font: TerminalFont
+
+    var body: some View {
+        Text(verbatim: "~/wex $ ls -la\n0O 1lI {}[]() -> != \u{F418} \u{E0A0}")
+            .font(Font(font.regular as CTFont))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(.black, in: .rect(cornerRadius: 8))
+            .accessibilityHidden(true)
+    }
+}

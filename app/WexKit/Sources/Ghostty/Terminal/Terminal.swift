@@ -12,6 +12,8 @@ public final class Terminal {
     /// render hold (synchronized output, mode 2026). See ``RenderHoldPolicy``.
     public var onRenderHold: ((Bool) -> Void)?
     public private(set) var isRenderHeld = false
+    /// Called during ``write(_:)`` when the program rings the bell (BEL).
+    public var onBell: (() -> Void)?
 
     /// A blank terminal.
     public init(cols: UInt16, rows: UInt16) throws(GhosttyError) {
@@ -132,6 +134,11 @@ public final class Terminal {
         // terminal owns the handle, so the unretained reference can't outlive it.
         _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque())
         _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(renderHold, to: UnsafeRawPointer.self))
+        let bell: @convention(c) (OpaquePointer?, UnsafeMutableRawPointer?) -> Void = { _, userdata in
+            guard let userdata else { return }
+            Unmanaged<Terminal>.fromOpaque(userdata).takeUnretainedValue().onBell?()
+        }
+        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_BELL, unsafeBitCast(bell, to: UnsafeRawPointer.self))
     }
 
     func value<T: BitwiseCopyable>(of key: GhosttyTerminalData, as: T.Type) -> T? {

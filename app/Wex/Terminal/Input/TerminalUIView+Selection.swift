@@ -28,11 +28,11 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             } else {
                 terminal.select(from: start, to: cell)
             }
-            loupe?.move(to: location)
+            loupe?.move(to: location, withCaretRect: cellFrame(cell), trackingCaret: false)
         case .ended:
             selectionAnchor = nil
             endLoupe()
-            showSelectionMenu()
+            selectionFinished()
         default:
             selectionAnchor = nil
             endLoupe()
@@ -59,13 +59,13 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             // The anchor is on a cell edge; aim half a cell inside the selection.
             let inward = handle.edge == .start ? font.cellWidth / 2 : -font.cellWidth / 2
             terminal.select(from: drag.fixed, to: cell(at: CGPoint(x: point.x + inward, y: point.y)))
-            loupe?.move(to: point)
+            loupe?.move(to: point, withCaretRect: CGRect(origin: point, size: .zero), trackingCaret: false)
             contentChanged()
         default:
             guard handleDrag != nil else { return }
             handleDrag = nil
             endLoupe()
-            showSelectionMenu()
+            selectionFinished()
         }
     }
 
@@ -82,7 +82,15 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: url as NSURL, sourcePoint: location))
             return
         }
-        becomeFirstResponder()
+        if preferences.opensKeyboardOnTap { becomeFirstResponder() }
+    }
+
+    /// A selection gesture ended: copy if set to, and offer the edit menu.
+    private func selectionFinished() {
+        if preferences.copiesOnSelect, let text = mirror?.terminal?.selectedText(), !text.isEmpty {
+            UIPasteboard.general.string = text
+        }
+        showSelectionMenu()
     }
 
     /// The link under `point`: the program's hyperlink, else a URL written in the row.

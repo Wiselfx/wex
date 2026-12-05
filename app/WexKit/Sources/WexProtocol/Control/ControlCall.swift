@@ -7,6 +7,8 @@ public enum ControlCall: Hashable, Sendable {
     case blockClose(BlockRef)
     /// Returns a one-time ticket for the block's data socket.
     case blockAttach(BlockAttach)
+    /// Sets the block's name; an empty name removes it.
+    case blockRename(BlockRename)
 
     public var method: String {
         switch self {
@@ -16,6 +18,7 @@ public enum ControlCall: Hashable, Sendable {
         case .blockCreate: "block.create"
         case .blockClose: "block.close"
         case .blockAttach: "block.attach"
+        case .blockRename: "block.rename"
         }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 import WexClient
 import WexProtocol
@@ -11,6 +12,8 @@ final class ServerSession {
     private(set) var endpoint: ServerEndpoint
     private(set) var state: ConnectionState = .connecting
     private(set) var blocks: [BlockInfo] = []
+    /// The block whose terminal is on screen; it gets no notifications.
+    var shownBlock: BlockID?
     private var control: ControlClient?
     private let host: SavedHost
 
@@ -59,6 +62,11 @@ final class ServerSession {
         blocks.removeAll { $0.id == id }
     }
 
+    func renameBlock(_ id: BlockID, to name: String) async throws {
+        let control = try requireControl()
+        _ = try await control.call(.blockRename(BlockRename(block: id, name: name)), returning: EmptyResult.self)
+    }
+
     func attach(_ id: BlockID, size: TerminalSize) async throws -> AttachResult {
         let control = try requireControl()
         return try await control.call(.blockAttach(BlockAttach(block: id, size: size)), returning: AttachResult.self)
@@ -73,12 +81,23 @@ final class ServerSession {
         switch event {
         case let .blockCreated(id), let .blockUpdated(id), let .blockExited(id, _):
             let control = try requireControl()
-            upsert(try await control.call(.blockGet(BlockRef(block: id)), returning: BlockInfo.self))
+            let info = try await control.call(.blockGet(BlockRef(block: id)), returning: BlockInfo.self)
+            let old = blocks.first { $0.id == id }
+            upsert(info)
+            ActivityNotifier.shared.activityChanged(from: old?.activity, to: info, server: host.name, shown: isShown(id))
         case let .blockClosed(id):
             blocks.removeAll { $0.id == id }
-        case .unknown:
+        case let .blockNotification(id, title, body):
+            guard let block = blocks.first(where: { $0.id == id }) else { return }
+            ActivityNotifier.shared.programNotification(block: block, server: host.name, title: title, body: body, shown: isShown(id))
+        case .blockBell, .unknown:
             break
         }
+    }
+
+    /// On screen: the app is in front and showing this block.
+    private func isShown(_ id: BlockID) -> Bool {
+        shownBlock == id && UIApplication.shared.applicationState == .active
     }
 
     private func upsert(_ info: BlockInfo) {

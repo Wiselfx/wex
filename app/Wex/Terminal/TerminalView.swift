@@ -5,6 +5,8 @@ import SwiftUI
 struct TerminalView: UIViewRepresentable {
     let session: TerminalSession
     let settings: TerminalSettings
+    var bottomInset: CGFloat = 0
+    let theme: TerminalTheme
 
     func makeUIView(context: Context) -> TerminalContainerView {
         let container = TerminalContainerView()
@@ -16,9 +18,13 @@ struct TerminalView: UIViewRepresentable {
         view.onPaste = { [session] in session.paste($0) }
         view.onInput = { [session] in session.send(input: $0) }
         view.font = settings.font
+        view.preferences = settings.preferences
+        view.theme = theme
+        container.backgroundColor = UIColor(theme.background)
+        session.showKeyboard = { [weak view] in _ = view?.becomeFirstResponder() }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
         session.onActivity = { [weak view] in view?.contentChanged() }
-        container.installKeyBar(KeyBar(session: session) { [weak view] in
+        container.installKeyBar(KeyBar(session: session, settings: settings) { [weak view] in
             _ = view?.resignFirstResponder()
         })
         return container
@@ -26,6 +32,10 @@ struct TerminalView: UIViewRepresentable {
 
     func updateUIView(_ container: TerminalContainerView, context: Context) {
         container.terminal.font = settings.font
+        container.terminal.preferences = settings.preferences
+        container.bottomInset = bottomInset
+        container.terminal.theme = theme
+        container.backgroundColor = UIColor(theme.background)
     }
 
     static func dismantleUIView(_ container: TerminalContainerView, coordinator: ()) {

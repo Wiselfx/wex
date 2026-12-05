@@ -35,6 +35,10 @@ public enum ServerMessage: Sendable {
             .blockUpdated(try decoder.decode(EventEnvelope<BlockRef>.self, from: data).data.block)
         case "block.closed":
             .blockClosed(try decoder.decode(EventEnvelope<BlockRef>.self, from: data).data.block)
+        case "block.notification":
+            try decoder.decode(EventEnvelope<NotificationData>.self, from: data).data.event
+        case "block.bell":
+            .blockBell(try decoder.decode(EventEnvelope<BlockRef>.self, from: data).data.block)
         case "block.exited":
             try decoder.decode(EventEnvelope<ExitedData>.self, from: data).data.event
         default:
@@ -55,6 +59,14 @@ public enum ServerMessage: Sendable {
 
     private struct EventEnvelope<T: Decodable>: Decodable {
         var data: T
+    }
+
+    private struct NotificationData: Decodable {
+        var block: BlockID
+        var title: String
+        var body: String
+
+        var event: ServerEvent { .blockNotification(block, title: title, body: body) }
     }
 
     private struct ExitedData: Decodable {

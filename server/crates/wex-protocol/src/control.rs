@@ -40,6 +40,9 @@ pub enum Call {
     /// Returns a one-time ticket for opening the block's data socket.
     #[serde(rename = "block.attach")]
     BlockAttach(BlockAttach),
+    /// Sets the block's name; an empty name removes it.
+    #[serde(rename = "block.rename")]
+    BlockRename(BlockRename),
 }
 
 impl Call {
@@ -51,6 +54,7 @@ impl Call {
             Call::BlockCreate(_) => "block.create",
             Call::BlockClose(_) => "block.close",
             Call::BlockAttach(_) => "block.attach",
+            Call::BlockRename(_) => "block.rename",
         }
     }
 }
@@ -106,6 +110,12 @@ pub struct BlockAttach {
     pub size: Option<TerminalSize>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockRename {
+    pub block: BlockId,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalSize {
     pub cols: u16,
@@ -131,8 +141,16 @@ pub struct BlockCreate {
 pub struct BlockInfo {
     pub id: BlockId,
     pub command: Vec<String>,
+    /// Set by a client (`block.rename`); shown instead of the title when not empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     pub title: String,
     pub pwd: String,
+    /// Name of the PTY's foreground process (the shell, or the program it runs).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub process: String,
+    #[serde(default, skip_serializing_if = "Activity::is_empty")]
+    pub activity: Activity,
     pub cols: u16,
     pub rows: u16,
     pub state: BlockState,
@@ -140,6 +158,56 @@ pub struct BlockInfo {
     pub exit_code: Option<i32>,
     /// Unix time in milliseconds.
     pub created_at: u64,
+}
+
+/// What the block's program says it is doing: its program status (OSC 7501) and its
+/// progress (OSC 9;4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Activity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<ActivityState>,
+    /// What a blocked program needs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub need: Option<ActivityNeed>,
+    /// Machine name of the reporting program (`claude-code`, `cargo`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub app: String,
+    /// One line for people. Untrusted program text.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub message: String,
+    /// Percent done, 0–100. Absent: none or indeterminate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<u8>,
+    /// Set while a program reports indeterminate work (OSC 9;4;3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub busy: bool,
+    /// The last progress report was an error (OSC 9;4;2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
+}
+
+impl Activity {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityState {
+    Idle,
+    Working,
+    Done,
+    Blocked,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityNeed {
+    Permission,
+    Question,
+    Auth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,13 +297,24 @@ pub struct Event {
 pub enum EventKind {
     #[serde(rename = "block.created")]
     BlockCreated { block: BlockId },
-    /// Title, working directory or size changed; fetch with `block.get`.
+    /// Name, title, working directory, size, process or activity changed; fetch with
+    /// `block.get`.
     #[serde(rename = "block.updated")]
     BlockUpdated { block: BlockId },
     #[serde(rename = "block.exited")]
     BlockExited { block: BlockId, exit_code: i32 },
     #[serde(rename = "block.closed")]
     BlockClosed { block: BlockId },
+    /// The program asked for a desktop notification (OSC 9, OSC 777). Untrusted text.
+    #[serde(rename = "block.notification")]
+    BlockNotification {
+        block: BlockId,
+        title: String,
+        body: String,
+    },
+    /// The program rang the bell.
+    #[serde(rename = "block.bell")]
+    BlockBell { block: BlockId },
 }
 
 /// Anything the server sends on the control socket.

@@ -17,6 +17,7 @@ struct ControlFixtureTests {
             ("request-block-list", .init(id: 2, call: .blockList)),
             ("request-block-create", .init(id: 3, call: .blockCreate(BlockCreate(cwd: "/home/me", env: ["LANG": "en_US.UTF-8"], cols: 80, rows: 24)))),
             ("request-block-attach", .init(id: 4, call: .blockAttach(BlockAttach(block: block, size: TerminalSize(cols: 46, rows: 30, cellWidthPx: 17, cellHeightPx: 36))))),
+            ("request-block-rename", .init(id: 9, call: .blockRename(BlockRename(block: block, name: "build")))),
         ]
         for (name, request) in cases {
             let expected = try Fixtures.canonicalJSON(try Fixtures.data("control/\(name).json"))
@@ -51,6 +52,9 @@ struct ControlFixtureTests {
         #expect(info.state == .exited)
         #expect(info.exitCode == 0)
         #expect(info.cols == 120 && info.rows == 40)
+        #expect(info.name == "notes" && info.displayName == "notes")
+        #expect(info.process == "vim")
+        #expect(info.activity == Activity(state: .blocked, need: .permission, app: "claude-code", message: "Approve edit?", progress: 40))
 
         guard case .response(_, .success(let attachRaw)) = try ServerMessage.parse(try Fixtures.data("control/response-attach.json")) else {
             Issue.record("not a successful response")
@@ -83,6 +87,15 @@ struct ControlFixtureTests {
             return
         }
         #expect(updated == .blockUpdated(block))
+        guard case .event(20, let notification) = try ServerMessage.parse(try Fixtures.data("control/event-block-notification.json")) else {
+            Issue.record("expected event 20")
+            return
+        }
+        #expect(notification == .blockNotification(block, title: "Claude Code", body: "Waiting for input"))
+        guard case .event(21, .blockBell(block)) = try ServerMessage.parse(try Fixtures.data("control/event-block-bell.json")) else {
+            Issue.record("expected event 21")
+            return
+        }
         let future = Data(#"{"seq":20,"event":"block.renamed","data":{}}"#.utf8)
         guard case .event(20, .unknown("block.renamed")) = try ServerMessage.parse(future) else {
             Issue.record("unknown events must not fail parsing")

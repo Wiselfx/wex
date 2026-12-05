@@ -5,13 +5,14 @@ import SwiftUI
 /// sticky modifiers, common symbols, an arrow joystick, and a key to hide the keyboard.
 struct KeyBar: View {
     let session: TerminalSession
+    let settings: TerminalSettings
     let hideKeyboard: () -> Void
     @State private var presses = 0
 
     var body: some View {
         HStack(spacing: 0) {
             keys
-            ArrowJoystick { press(KeyPress(key: $0)) }
+            ArrowJoystick(haptics: settings.keyBarHaptics) { press(Ghostty.KeyPress(key: $0)) }
                 .padding(.horizontal, 6)
             Divider()
                 .padding(.vertical, 10)
@@ -21,14 +22,14 @@ struct KeyBar: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .padding(.horizontal, 4)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: presses)
+        .sensoryFeedback(.impact(weight: .light), trigger: presses) { _, _ in settings.keyBarHaptics }
     }
 
     private var keys: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                key("esc", label: "Escape") { press(KeyPress(key: .escape)) }
-                key("tab", label: "Tab") { press(KeyPress(key: .tab, text: "\t")) }
+                key("esc", label: "Escape") { press(Ghostty.KeyPress(key: .escape)) }
+                key("tab", label: "Tab") { press(Ghostty.KeyPress(key: .tab, text: "\t")) }
                 ModifierKey(title: "ctrl", label: "Control", modifier: .control, session: session)
                 ModifierKey(title: "alt", label: "Option", modifier: .alt, session: session)
                 ModifierKey(title: "shift", label: "Shift", modifier: .shift, session: session)
@@ -41,12 +42,12 @@ struct KeyBar: View {
         }
         .scrollIndicators(.hidden)
         .buttonStyle(KeyCapStyle())
-        .sensoryFeedback(.selection, trigger: session.modifiers)
+        .sensoryFeedback(.selection, trigger: session.modifiers) { _, _ in settings.keyBarHaptics }
     }
 
     private static let symbols = ["|", "~", "/", "-", "_", "`", "\\", "*", "&", "$", "<", ">", "[", "]", "{", "}"]
 
-    private func press(_ key: KeyPress) {
+    private func press(_ key: Ghostty.KeyPress) {
         presses += 1
         session.press(key)
     }

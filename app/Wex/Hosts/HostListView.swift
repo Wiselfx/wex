@@ -4,6 +4,7 @@ struct HostListView: View {
     @Environment(HostStore.self) private var store
     @State private var isAdding = false
     @State private var isShowingTailnet = false
+    @State private var isShowingSettings = false
 
     var body: some View {
         NavigationStack {
@@ -42,12 +43,18 @@ struct HostListView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Server", systemImage: "plus") { isAdding = true }
                 }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("Settings", systemImage: "gear") { isShowingSettings = true }
+                }
             }
             .sheet(isPresented: $isAdding) {
                 AddHostView()
             }
             .sheet(isPresented: $isShowingTailnet) {
                 TailnetView()
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView()
             }
         }
     }

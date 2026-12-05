@@ -26,8 +26,19 @@ fn info() -> BlockInfo {
     BlockInfo {
         id: block(),
         command: vec!["/bin/bash".into(), "-l".into()],
+        name: "notes".into(),
         title: "vim notes.md".into(),
         pwd: "/home/me/src".into(),
+        process: "vim".into(),
+        activity: Activity {
+            state: Some(ActivityState::Blocked),
+            need: Some(ActivityNeed::Permission),
+            app: "claude-code".into(),
+            message: "Approve edit?".into(),
+            progress: Some(40),
+            busy: false,
+            failed: false,
+        },
         cols: 120,
         rows: 40,
         state: BlockState::Exited,
@@ -150,6 +161,34 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
                     exit_code: 130,
                 },
             })),
+        ),
+        (
+            "event-block-notification",
+            v(&ServerMessage::Event(Event {
+                seq: 20,
+                kind: EventKind::BlockNotification {
+                    block: block(),
+                    title: "Claude Code".into(),
+                    body: "Waiting for input".into(),
+                },
+            })),
+        ),
+        (
+            "event-block-bell",
+            v(&ServerMessage::Event(Event {
+                seq: 21,
+                kind: EventKind::BlockBell { block: block() },
+            })),
+        ),
+        (
+            "request-block-rename",
+            v(&Request {
+                id: 9,
+                call: Call::BlockRename(BlockRename {
+                    block: block(),
+                    name: "build".into(),
+                }),
+            }),
         ),
         (
             "event-block-updated",

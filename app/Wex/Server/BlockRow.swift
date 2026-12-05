@@ -1,32 +1,61 @@
 import SwiftUI
 import WexProtocol
 
+/// One block in a server's list: program mark, name, activity, directory.
 struct BlockRow: View {
     let block: BlockInfo
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .lineLimit(1)
-            HStack {
-                Text(block.pwd.isEmpty ? block.command.joined(separator: " ") : block.pwd)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                Spacer()
-                if let code = block.exitCode {
-                    Text("Exited \(code)")
-                } else {
-                    Text("\(block.cols)×\(block.rows)")
-                        .monospacedDigit()
+        HStack(spacing: 12) {
+            ProgramIcon(block: block)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(title)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    ActivityBadge(activity: block.activity)
+                }
+                if !block.activity.message.isEmpty, block.activity.state != .idle {
+                    Text(block.activity.message)
+                        .font(.caption)
+                        .lineLimit(2)
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text(directory)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                    Spacer()
+                    if let code = block.exitCode {
+                        Text("Exited \(code)")
+                    } else if !block.process.isEmpty {
+                        Text(block.process)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                if let progress = block.activity.progress {
+                    ProgressView(value: Double(progress), total: 100)
+                        .tint(block.activity.failed ? .red : .accentColor)
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
+        .padding(.vertical, 2)
     }
 
     private var title: String {
-        if !block.title.isEmpty { return block.title }
-        return block.command.first.map { URL(filePath: $0).lastPathComponent } ?? String(localized: "Shell")
+        let name = block.displayName
+        return name.isEmpty ? String(localized: "Shell") : name
+    }
+
+    /// The working directory with the home directory shortened to `~`.
+    private var directory: String {
+        let pwd = block.pwd
+        for prefix in ["/home/", "/Users/"] where pwd.hasPrefix(prefix) {
+            let rest = pwd.dropFirst(prefix.count)
+            if let slash = rest.firstIndex(of: "/") { return "~" + rest[slash...] }
+            return "~"
+        }
+        return pwd.isEmpty ? block.command.joined(separator: " ") : pwd
     }
 }

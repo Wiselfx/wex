@@ -11,8 +11,16 @@ final class TerminalSession {
     private(set) var state: BlockLinkState = .connecting
     /// The key bar's modifier keys.
     var modifiers = StickyModifiers()
+    /// The composer is open.
+    var isComposing = false
+    /// The composer's text, kept while it is closed.
+    var draft = ""
+    /// Drafts sent so far (drives feedback).
+    private(set) var sentDrafts = 0
     /// Called when frames change the mirror, so the view can wake its display link.
     @ObservationIgnored var onActivity: (() -> Void)?
+    /// Gives the terminal keyboard focus (set by the view).
+    @ObservationIgnored var showKeyboard: (() -> Void)?
 
     @ObservationIgnored private let link: BlockLink
     @ObservationIgnored private var running: Task<Void, Never>?
@@ -93,6 +101,15 @@ final class TerminalSession {
     func paste(_ text: String) {
         guard let terminal = mirror.terminal else { return }
         send(terminal.encodePaste(text))
+    }
+
+    /// Sends the composer's text as a paste followed by Return, and clears it.
+    func sendDraft() {
+        guard !draft.isEmpty else { return }
+        paste(draft)
+        press(KeyPress(key: .enter, text: "\r"))
+        draft = ""
+        sentDrafts += 1
     }
 
     /// Input the view already encoded (wheel reports, alternate-scroll keys). Leaves the

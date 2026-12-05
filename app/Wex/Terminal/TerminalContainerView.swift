@@ -7,6 +7,12 @@ import UIKit
 final class TerminalContainerView: UIView {
     let terminal = TerminalUIView()
     private var keyBarHost: UIHostingController<KeyBar>?
+    private lazy var bottom = terminal.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+
+    /// Space kept free under the terminal, above the keyboard (the composer).
+    var bottomInset: CGFloat = 0 {
+        didSet { bottom.constant = -bottomInset }
+    }
 
     static let keyBarHeight: CGFloat = 48
 
@@ -20,7 +26,7 @@ final class TerminalContainerView: UIView {
             terminal.topAnchor.constraint(equalTo: topAnchor),
             terminal.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
             terminal.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
-            terminal.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+            bottom,
         ])
     }
 

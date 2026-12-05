@@ -4,6 +4,7 @@ import SwiftUI
 /// One key for all four arrows: drag from it in a direction to send that arrow, and keep
 /// holding to repeat. Changing direction mid-drag switches arrows without lifting.
 struct ArrowJoystick: View {
+    var haptics = true
     let send: (KeyCode) -> Void
     @State private var direction: Direction?
     @State private var repeating: Task<Void, Never>?
@@ -65,7 +66,7 @@ struct ArrowJoystick: View {
                     .onChanged { value in steer(Direction(value.translation)) }
                     .onEnded { _ in steer(nil) }
             )
-            .sensoryFeedback(.selection, trigger: steps)
+            .sensoryFeedback(.selection, trigger: steps) { _, _ in haptics }
             .onDisappear { steer(nil) }
             .accessibilityElement()
             .accessibilityLabel("Arrow Keys")

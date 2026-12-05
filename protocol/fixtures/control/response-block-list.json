@@ -3,6 +3,13 @@
   "result": {
     "blocks": [
       {
+        "activity": {
+          "app": "claude-code",
+          "message": "Approve edit?",
+          "need": "permission",
+          "progress": 40,
+          "state": "blocked"
+        },
         "cols": 120,
         "command": [
           "/bin/bash",
@@ -11,6 +18,8 @@
         "created_at": 1764936000000,
         "exit_code": 0,
         "id": "block:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e2f",
+        "name": "notes",
+        "process": "vim",
         "pwd": "/home/me/src",
         "rows": 40,
         "state": "exited",

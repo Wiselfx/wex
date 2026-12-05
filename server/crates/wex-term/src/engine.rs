@@ -10,13 +10,20 @@
 use libghostty_vt::{
     Terminal,
     effect::{
-        DeviceAttributes, OnDeviceAttributes, OnPtyWrite, OnPwdChanged, OnSize, OnTitleChanged,
+        DesktopNotification, DeviceAttributes, OnBell, OnDesktopNotification, OnDeviceAttributes,
+        OnProgramStatus, OnProgressReport, OnPtyWrite, OnPwdChanged, OnReset, OnSemanticPrompt,
+        OnSize, OnTitleChanged, ProgramStatus, ProgramStatusKind, ProgramStatusState,
+        ProgressReport, ProgressState, SemanticPrompt, SemanticPromptKind,
     },
     error::Error,
     fmt::{Format, Formatter},
     report::SizeReportSize,
     terminal::{CompressionMode, MemoryUsage},
 };
+
+use wex_protocol::control::{Activity, ActivityNeed, ActivityState};
+
+use crate::activity::{Progress, Records, Report};
 
 /// Bytes kept to reconstruct an escape sequence cut off at a snapshot point.
 const CONTINUATION_MAX_BYTES: usize = 64 * 1024;
@@ -50,12 +57,129 @@ pub struct Effects {
     pub replies: Vec<u8>,
     /// Title or working directory changed.
     pub metadata_changed: bool,
+    /// Program status or progress changed; read [`Engine::activity`].
+    pub activity_changed: bool,
+    /// Desktop notifications the program asked for, cleaned of control and formatting
+    /// characters.
+    pub notifications: Vec<Notification>,
+    pub bell: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    pub title: String,
+    pub body: String,
+}
+
+#[derive(Default)]
 struct Handler {
     replies: Vec<u8>,
     metadata_changed: bool,
     cell: (u32, u32),
+    records: Records,
+    activity_changed: bool,
+    notifications: Vec<Notification>,
+    bell: bool,
+}
+
+/// Longest untrusted program text kept, in characters.
+const TEXT_MAX: usize = 300;
+
+/// Program text for display outside the terminal: no control or invisible formatting
+/// characters (a program must not reorder or hide text in a notification), bounded length.
+pub fn clean_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .filter(|&c| {
+            !c.is_control()
+                && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+        })
+        .take(TEXT_MAX)
+        .collect()
+}
+
+impl OnBell for Handler {
+    fn on_bell(&mut self, _terminal: &Terminal<'_>) {
+        self.bell = true;
+    }
+}
+
+impl OnDesktopNotification for Handler {
+    fn on_desktop_notification<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        notif: DesktopNotification<'t>,
+    ) {
+        if self.notifications.len() < 16 {
+            self.notifications.push(Notification {
+                title: clean_text(notif.title()),
+                body: clean_text(notif.body()),
+            });
+        }
+    }
+}
+
+impl OnProgramStatus for Handler {
+    fn on_program_status<'t>(&mut self, _terminal: &'t Terminal<'_>, report: ProgramStatus<'t>) {
+        // Unknown states (newer libghostty) are ignored rather than guessed.
+        let Ok(state) = report.state() else { return };
+        let state = match state {
+            ProgramStatusState::Idle => Some(ActivityState::Idle),
+            ProgramStatusState::Working => Some(ActivityState::Working),
+            ProgramStatusState::Done => Some(ActivityState::Done),
+            ProgramStatusState::Blocked => Some(ActivityState::Blocked),
+            ProgramStatusState::Error => Some(ActivityState::Error),
+            ProgramStatusState::Clear => None,
+            _ => return,
+        };
+        let need = match report.kind() {
+            Ok(ProgramStatusKind::Permission) => Some(ActivityNeed::Permission),
+            Ok(ProgramStatusKind::Question) => Some(ActivityNeed::Question),
+            Ok(ProgramStatusKind::Auth) => Some(ActivityNeed::Auth),
+            _ => None,
+        };
+        self.records.report(Report {
+            state,
+            need,
+            progress: report.progress(),
+            id: clean_text(report.id()),
+            app: clean_text(report.app()),
+            message: clean_text(report.message()),
+        });
+        self.activity_changed = true;
+    }
+}
+
+impl OnProgressReport for Handler {
+    fn on_progress_report<'t>(&mut self, _terminal: &'t Terminal<'_>, notif: ProgressReport<'t>) {
+        let progress = match notif.state() {
+            Ok(ProgressState::Remove) => Progress::None,
+            Ok(ProgressState::Set) => Progress::Set(notif.progress().unwrap_or(0)),
+            Ok(ProgressState::Error) => Progress::Failed(notif.progress()),
+            Ok(ProgressState::Indeterminate) => Progress::Busy,
+            Ok(ProgressState::Pause) => Progress::Paused(notif.progress()),
+            _ => return,
+        };
+        self.records.set_progress(progress);
+        self.activity_changed = true;
+    }
+}
+
+impl OnSemanticPrompt for Handler {
+    fn on_semantic_prompt<'t>(&mut self, _terminal: &'t Terminal<'_>, report: SemanticPrompt<'t>) {
+        if matches!(report.kind(), Ok(SemanticPromptKind::PromptStart)) {
+            self.records.prompt_started();
+            self.activity_changed = true;
+        }
+    }
+}
+
+impl OnReset for Handler {
+    fn on_reset(&mut self, _terminal: &Terminal<'_>) {
+        self.records.reset();
+        self.activity_changed = true;
+        self.metadata_changed = true;
+    }
 }
 
 impl OnPtyWrite for Handler {
@@ -106,15 +230,20 @@ impl Engine {
         term.set_continuation_max_bytes(CONTINUATION_MAX_BYTES)?;
         term.resize(cfg.cols, cfg.rows, cfg.cell_width_px, cfg.cell_height_px)?;
         term.register_effects(Handler {
-            replies: Vec::new(),
-            metadata_changed: false,
             cell: (cfg.cell_width_px, cfg.cell_height_px),
+            ..Handler::default()
         })?
         .with_on_pty_write()?
         .with_on_title_changed()?
         .with_on_pwd_changed()?
         .with_on_size()?
-        .with_on_device_attributes()?;
+        .with_on_device_attributes()?
+        .with_on_bell()?
+        .with_on_desktop_notification()?
+        .with_on_program_status()?
+        .with_on_progress_report()?
+        .with_on_semantic_prompt()?
+        .with_on_reset()?;
         Ok(Self { term, offset: 0 })
     }
 
@@ -150,6 +279,9 @@ impl Engine {
             Ok(h) => Effects {
                 replies: std::mem::take(&mut h.replies),
                 metadata_changed: std::mem::take(&mut h.metadata_changed),
+                activity_changed: std::mem::take(&mut h.activity_changed),
+                notifications: std::mem::take(&mut h.notifications),
+                bell: std::mem::take(&mut h.bell),
             },
             Err(_) => Effects::default(),
         }
@@ -190,6 +322,21 @@ impl Engine {
             .map(|t| String::from_utf8_lossy(t).into_owned())
             .unwrap_or_default();
         pwd_from_report(&raw)
+    }
+
+    /// What the program reports about its work.
+    pub fn activity(&self) -> Activity {
+        self.term
+            .effect_handler::<Handler>()
+            .map(|h| h.records.activity())
+            .unwrap_or_default()
+    }
+
+    /// The program exited: nothing is working or blocked any more.
+    pub fn program_exited(&mut self) {
+        if let Ok(h) = self.term.effect_handler_mut::<Handler>() {
+            h.records.prompt_started();
+        }
     }
 
     pub fn memory(&self) -> Result<MemoryUsage, Error> {
@@ -282,6 +429,37 @@ mod tests {
         assert_eq!(e.title(), "my title");
         assert_eq!(e.pwd(), "/home/me/a b");
         assert_eq!(e.offset(), 5 + 13 + 29);
+    }
+
+    #[test]
+    fn reports_activity_notifications_and_bell() {
+        let mut e = Engine::new(&EngineConfig::default()).unwrap();
+        // "V2FpdGluZw==" is "Waiting".
+        let fx = e.feed(
+            b"\x1b]7501;state=blocked:kind=permission:app=claude-code:msg=V2FpdGluZw==\x1b\\",
+        );
+        assert!(fx.activity_changed);
+        let a = e.activity();
+        assert_eq!(a.state, Some(ActivityState::Blocked));
+        assert_eq!(a.need, Some(ActivityNeed::Permission));
+        assert_eq!(a.app, "claude-code");
+        assert_eq!(a.message, "Waiting");
+
+        let fx = e.feed(b"\x1b]9;4;1;42\x07");
+        assert!(fx.activity_changed);
+        let fx = e.feed(b"\x1b]9;done\xe2\x80\xaeevil\x07\x07");
+        assert_eq!(
+            fx.notifications,
+            [Notification {
+                title: String::new(),
+                body: "doneevil".into()
+            }]
+        );
+        assert!(fx.bell);
+
+        // A new prompt (OSC 133;A) ends the blocked record.
+        e.feed(b"\x1b]133;A\x07");
+        assert_eq!(e.activity().state, None);
     }
 
     #[test]
