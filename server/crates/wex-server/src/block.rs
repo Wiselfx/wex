@@ -99,6 +99,8 @@ pub struct SpawnSpec {
     pub cwd: Option<String>,
     pub env: Vec<(String, String)>,
     pub engine: EngineConfig,
+    /// Used for the login shell (empty `command`).
+    pub shell_integration: Option<crate::shell::ShellIntegration>,
 }
 
 /// Cheap, cloneable handle to a running block.
@@ -136,7 +138,11 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
             c.args(args);
             c
         }
-        None => CommandBuilder::new_default_prog(),
+        None => spec
+            .shell_integration
+            .as_ref()
+            .and_then(|i| i.command(&crate::shell::login_shell()))
+            .unwrap_or_else(CommandBuilder::new_default_prog),
     };
     if let Some(cwd) = &spec.cwd {
         cmd.cwd(cwd);

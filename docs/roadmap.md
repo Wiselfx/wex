@@ -17,8 +17,14 @@ Phases. ✅ done, ⏳ open.
   ✅ TailscaleKit in-app node, HTTPS on the tailnet; verified on a device. ✅ Pixel-smooth
   history scrolling with system physics; wheel input for full-screen programs and mouse
   tracking; keyboard-tracking layout, key bar on the keyboard, hide-keyboard key; grid
-  padding; cursor blink (device verification ⏳). ⏳ Find, settings, touch mouse reporting,
-  proxy rebuild after resume.
+  padding; cursor blink (device verification ⏳). ✅ Settings: font (bundled JetBrains Mono,
+  Nerd Font symbols), themes with Ghostty import, cursor, scrolling, keyboard. ✅ Composer,
+  sticky modifiers, arrow joystick, selection handles and loupe, links (OSC 8 and detected),
+  bell. ⏳ Find, touch mouse reporting, proxy rebuild after resume.
+- **P3.5, activity.** ✅ Program status (OSC 7501), progress, notifications, foreground
+  process; block list with program marks and status; local notifications; rename; block
+  switching (title menu, two-finger swipe, keys). ✅ Shell integration for zsh, bash and fish;
+  prompt jumps. ⏳ File and photo upload, command palette, QR pairing.
 - **P4, multiplexer and durability.** Sessions, windows, panes. `wex-ptyd`: programs survive
   upgrades. Restore after reboot.
 - **P5, extras.** Program status badges, resume records, `wex` CLI, `wex img` (SVG), SSH

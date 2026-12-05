@@ -6,6 +6,8 @@ pub struct Config {
     pub scrollback_bytes: usize,
     /// Program for blocks created without a command. Empty means the login shell.
     pub default_command: Vec<String>,
+    /// Integration scripts for the login shell (prompt marks, working directory, title).
+    pub shell_integration: Option<crate::shell::ShellIntegration>,
     /// Size of record-aligned history chunks sent after the snapshot head.
     pub snapshot_chunk_bytes: usize,
 }
@@ -16,6 +18,7 @@ impl Default for Config {
             max_blocks: 64,
             scrollback_bytes: 64 * 1024 * 1024,
             default_command: Vec::new(),
+            shell_integration: None,
             snapshot_chunk_bytes: 256 * 1024,
         }
     }

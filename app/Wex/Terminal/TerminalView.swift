@@ -24,6 +24,7 @@ struct TerminalView: UIViewRepresentable {
         container.backgroundColor = UIColor(theme.background)
         session.showKeyboard = { [weak view] in _ = view?.becomeFirstResponder() }
         session.hasKeyboard = { [weak view] in view?.isFirstResponder ?? false }
+        session.perform = { [weak view] in view?.perform($0) }
         view.onSwitchBlock = { [session] in session.onSwitchBlock?($0) }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
         session.onActivity = { [weak view] in view?.contentChanged() }

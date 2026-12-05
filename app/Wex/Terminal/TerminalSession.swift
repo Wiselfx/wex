@@ -23,6 +23,8 @@ final class TerminalSession {
     @ObservationIgnored var showKeyboard: (() -> Void)?
     /// The terminal has keyboard focus (set by the view).
     @ObservationIgnored var hasKeyboard: (() -> Bool)?
+    /// Runs an action on the terminal view (set by the view).
+    @ObservationIgnored var perform: ((TerminalAction) -> Void)?
     /// Another block was asked for (set by the screen).
     @ObservationIgnored var onSwitchBlock: ((BlockSwitch) -> Void)?
 

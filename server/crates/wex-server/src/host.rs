@@ -79,6 +79,7 @@ impl Host {
                     scrollback_bytes: self.config.scrollback_bytes,
                     ..Default::default()
                 },
+                shell_integration: self.config.shell_integration.clone(),
             },
             self.events.clone(),
         )?;

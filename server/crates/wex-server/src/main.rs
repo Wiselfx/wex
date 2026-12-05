@@ -56,6 +56,10 @@ struct Args {
     #[arg(long, default_value_t = 64)]
     max_blocks: u32,
 
+    /// Start the login shell without prompt marks, working directory and title reports.
+    #[arg(long)]
+    no_shell_integration: bool,
+
     /// Program for new blocks instead of the login shell, e.g. `--command /bin/bash`.
     #[arg(long, num_args = 1..)]
     command: Vec<String>,
@@ -136,7 +140,19 @@ async fn run() -> anyhow::Result<()> {
             .collect::<Result<_, _>>()?
     };
 
+    let shell_integration = if args.no_shell_integration {
+        None
+    } else {
+        match wex_server::shell::ShellIntegration::install(&state_dir().join("shell")) {
+            Ok(i) => Some(i),
+            Err(e) => {
+                tracing::warn!("shell integration off: {e}");
+                None
+            }
+        }
+    };
     let app = App::new(Config {
+        shell_integration,
         max_blocks: args.max_blocks,
         scrollback_bytes: args.scrollback_mib * 1024 * 1024,
         default_command: args.command.clone(),

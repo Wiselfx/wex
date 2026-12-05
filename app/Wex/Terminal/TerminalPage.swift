@@ -53,6 +53,17 @@ struct TerminalPage: View {
                     session.isComposing = false
                     session.showKeyboard?()
                 }
+                Menu("More", systemImage: "ellipsis") {
+                    Section {
+                        Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
+                        Button("Next Prompt", systemImage: "chevron.down") { session.perform?(.nextPrompt) }
+                    }
+                    Section {
+                        Button("Scroll to Top", systemImage: "arrow.up.to.line") { session.perform?(.top) }
+                        Button("Scroll to Bottom", systemImage: "arrow.down.to.line") { session.perform?(.bottom) }
+                    }
+                }
+                .menuActionDismissBehavior(.disabled)
             }
         }
         .onAppear {

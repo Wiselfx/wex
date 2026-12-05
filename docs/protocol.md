@@ -27,6 +27,7 @@ snapshot format.
 | `block.get` | `block` | `BlockInfo` |
 | `block.create` | `command[]?`, `cwd?`, `env{}?`, `cols`, `rows` | `BlockInfo` |
 | `block.close` | `block` | `{}` |
+| `block.rename` | `block`, `name` (empty: none; control characters removed, 100 max) | `{}` |
 | `block.attach` | `block`, `size?{cols, rows, cell_width_px, cell_height_px}` | `ticket`, `path`: a one-time ticket for the data socket, valid 30 s |
 
 `size` in `block.attach`: the server resizes the block before taking the snapshot, so the
@@ -35,8 +36,21 @@ width changed after `READY`. A width change while history streams (rotation, ano
 the client keeps the live screen, discards the rest of that snapshot and sends `Resync`.
 Clients that know their size send it.
 
-Events are notify-then-fetch: `block.created`, `block.updated` (title, directory or size;
-fetch with `block.get`), `block.exited {exit_code}`, `block.closed`. `seq` increases by one
+`BlockInfo`: `id`, `command[]`, `name`, `title`, `pwd`, `process` (PTY foreground process),
+`activity`, `cols`, `rows`, `state` (`running`, `exited`), `exit_code?`, `created_at` (Unix
+ms). `name`, `process` and `activity` are omitted when empty.
+
+`activity`: the program's own status report (OSC 7501) and progress (OSC 9;4). `state?`
+(`idle`, `working`, `done`, `blocked`, `error`), `need?` (`permission`, `question`, `auth`),
+`app`, `message`, `progress?` (0 to 100), `busy`, `failed`. Program text, cleaned of control
+and formatting characters, 300 bytes max. With several records (OSC 7501 ids), the root record,
+else the most urgent. Working and blocked records end at the next prompt (OSC 133 `A`) and on
+exit.
+
+Events are notify-then-fetch: `block.created`, `block.updated` (name, title, directory, size,
+process or activity; fetch with `block.get`), `block.exited {exit_code}`, `block.closed`.
+Carrying data: `block.notification {block, title, body}` (OSC 9, OSC 777; program text,
+cleaned), `block.bell {block}` (at most every 500 ms). `seq` increases by one
 per event. Events with `seq` at or below the value returned by `hello` are stale. A client
 that falls too far behind is disconnected; it reconnects and re-lists.
 

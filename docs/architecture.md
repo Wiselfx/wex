@@ -111,7 +111,20 @@ One PTY, one program, one libghostty-vt terminal. Threads per block:
 | waiter | Collects exit status. |
 
 Only the server terminal answers program queries (device attributes, cursor position, cell
-size). Mirrors never reply. A program receives exactly one answer, attached client or not.
+size, program status support). Mirrors never reply. A program receives exactly one answer,
+attached client or not.
+
+Shell integration. A block without a command runs the login shell with scripts from
+`crates/wex-server/shell/`, written to `$XDG_STATE_HOME/wex/shell/` at startup: zsh through
+`ZDOTDIR` (restored before the user's files are read), bash through `--rcfile` (the script
+reads the login startup files), fish through `XDG_DATA_DIRS`. The scripts report prompt
+marks (OSC 133 A, B, C, D with exit status), the working directory (OSC 7) and a title (the
+directory, or the running command). Prompt marks drive prompt jumps and end working and
+blocked activity. `--no-shell-integration` turns this off.
+
+Activity. The actor keeps program status records (OSC 7501), progress (OSC 9;4) and the
+foreground process (polled every 500 ms, and after input). Changes become `block.updated`.
+Programs that ask (`OSC 7501 ; ?`), such as Claude Code, get the supported states and kinds.
 
 ## Attach
 

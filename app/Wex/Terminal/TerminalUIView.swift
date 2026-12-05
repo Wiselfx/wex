@@ -132,6 +132,7 @@ final class TerminalUIView: UIView {
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Terminal")
         accessibilityTraits = .allowsDirectInteraction
+        accessibilityHint = String(localized: "Shows the keyboard on tap. Scrolls history on drag.")
     }
 
     override class var layerClass: AnyClass { CAMetalLayer.self }
@@ -469,12 +470,74 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Previous Terminal"), action: #selector(previousBlock), input: "[", modifierFlags: [.command, .shift], attributes: .hidden),
             UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: [.command, .shift], attributes: .hidden),
+            UIKeyCommand(title: String(localized: "Jump to Previous Prompt"), action: #selector(previousPrompt), input: UIKeyCommand.inputUpArrow, modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Jump to Next Prompt"), action: #selector(nextPrompt), input: UIKeyCommand.inputDownArrow, modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Scroll Page Up"), action: #selector(pageUp), input: UIKeyCommand.inputPageUp, modifierFlags: .shift),
+            UIKeyCommand(title: String(localized: "Scroll Page Down"), action: #selector(pageDown), input: UIKeyCommand.inputPageDown, modifierFlags: .shift),
+            UIKeyCommand(title: String(localized: "Scroll to Top"), action: #selector(scrollToTop), input: UIKeyCommand.inputHome, modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Scroll to Bottom"), action: #selector(scrollToBottom), input: UIKeyCommand.inputEnd, modifierFlags: .command),
         ] + (1...9).map { n in
             UIKeyCommand(
                 title: n == 9 ? String(localized: "Last Terminal") : String(localized: "Terminal \(n)"),
                 action: #selector(goToBlock(_:)), input: String(n), modifierFlags: .command
             )
         }
+    }
+
+    // MARK: Moving through history
+
+    func perform(_ action: TerminalAction) {
+        switch action {
+        case .previousPrompt: jumpToPrompt(-1)
+        case .nextPrompt: jumpToPrompt(1)
+        case .pageUp: pageUp()
+        case .pageDown: pageDown()
+        case .top: scrollToTop()
+        case .bottom: scrollToBottom()
+        }
+    }
+
+    @objc private func previousPrompt() { jumpToPrompt(-1) }
+    @objc private func nextPrompt() { jumpToPrompt(1) }
+    @objc private func pageUp() { scrollHistory(byRows: -max(rows - 1, 1)) }
+    @objc private func pageDown() { scrollHistory(byRows: max(rows - 1, 1)) }
+    @objc private func scrollToTop() { scrollHistory(toRow: 0) }
+    @objc private func scrollToBottom() { scrollHistory(toRow: .max) }
+
+    /// Scrolls to the previous (-1) or next (+1) shell prompt, from the shell's prompt marks
+    /// (OSC 133). libghostty finds the row; the scroll surface animates there.
+    func jumpToPrompt(_ delta: Int) {
+        guard let terminal = boundTerminal, scrollSurface.mode == .history else { return }
+        let before = terminal.scrollbar
+        terminal.scrollViewport(.prompts(delta))
+        let target = terminal.scrollbar
+        if before.isAtBottom {
+            terminal.scrollViewport(.bottom)
+        } else {
+            terminal.scrollViewport(.row(before.offset))
+        }
+        guard target.offset != before.offset else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            return
+        }
+        scrollHistory(toRow: Int(clamping: target.offset))
+    }
+
+    /// Scrolls history by whole rows, animated.
+    func scrollHistory(byRows delta: Int) {
+        guard let terminal = boundTerminal else { return }
+        scrollHistory(toRow: Int(clamping: terminal.scrollbar.offset) + delta)
+    }
+
+    /// Scrolls history so `row` is the top row, animated; `.max` is the live bottom.
+    func scrollHistory(toRow row: Int) {
+        guard let terminal = boundTerminal, scrollSurface.mode == .history else { return }
+        let bar = terminal.scrollbar
+        let maxTop = max(Int(clamping: bar.total) - Int(clamping: bar.length), 0)
+        let top = min(max(row, 0), maxTop)
+        smoothScroll.forget()
+        scrollSurface.setContentOffset(CGPoint(x: 0, y: CGFloat(top) * font.cellHeight), animated: true)
+        wake()
     }
 
     // MARK: Switching blocks

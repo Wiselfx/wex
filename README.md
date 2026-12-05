@@ -51,6 +51,7 @@ Default listeners: `tcp://127.0.0.1:7650` and `unix://$XDG_STATE_HOME/wex/server
 | `--tailnet-allow-members` | Admit every tailnet member the tailnet's access rules let through. |
 | `--tailnet-auth-key-file FILE` | One-time auth key for first enrollment, read from FILE (`-`: stdin). |
 | `--command PROG ARGS...` | Program for new blocks. Default: login shell. |
+| `--no-shell-integration` | Start the login shell without prompt marks, directory and title reports. |
 | `--scrollback-mib N` | History budget per block. Default 64. |
 | `--max-blocks N` | Default 64. |
 
@@ -126,6 +127,10 @@ input `ipa` it also publishes the unsigned IPA, artifact `Wex-unsigned-ipa`. Loc
 [Ghostty](https://github.com/ghostty-org/ghostty) libghostty-vt (MIT), via
 [libghostty-rs](https://github.com/Uzaaft/libghostty-rs) (MIT).
 [libtailscale](https://github.com/tailscale/libtailscale) and TailscaleKit (BSD-3-Clause).
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (OFL 1.1).
+[Symbols Nerd Font](https://github.com/ryanoasis/nerd-fonts) (MIT).
+Program marks from [Simple Icons](https://simpleicons.org) (CC0; some marks under the licenses
+listed in the app). Marks are trademarks of their owners.
 Design references: [Paseo](https://github.com/getpaseo/paseo),
 [Passession](https://github.com/emotionbug/Passession) (Apache-2.0),
 [Hoshi](https://github.com/fcoury/hoshi) (MIT).

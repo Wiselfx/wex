@@ -8,6 +8,7 @@ pub mod config;
 pub mod events;
 pub mod host;
 pub mod process;
+pub mod shell;
 #[cfg(feature = "tailnet")]
 pub mod tailnet;
 pub mod tickets;
