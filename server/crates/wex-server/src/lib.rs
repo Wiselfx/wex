@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
+    extract::State,
     routing::{get, put},
 };
 use wex_protocol::{API_REVISION, CONTROL_PATH, DATA_PATH, SNAPSHOT_FORMAT};
@@ -34,6 +35,8 @@ pub struct App {
     pub tickets: tickets::Tickets,
     pub uploads: upload::Uploads,
     pub hostname: String,
+    /// The address remote clients use (tailnet HTTPS), once known.
+    pub url: std::sync::RwLock<Option<String>>,
 }
 
 impl App {
@@ -47,6 +50,7 @@ impl App {
             events,
             tickets: tickets::Tickets::default(),
             hostname: hostname(),
+            url: Default::default(),
         })
     }
 }
@@ -60,12 +64,16 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
-async fn health() -> Json<serde_json::Value> {
+/// Server identity, and `url` (the tailnet address) for `wex-server pair`.
+async fn health(State(app): State<Arc<App>>) -> Json<serde_json::Value> {
+    let url = app.url.read().unwrap_or_else(|e| e.into_inner()).clone();
     Json(serde_json::json!({
         "name": "wex-server",
         "version": env!("CARGO_PKG_VERSION"),
         "api_revision": API_REVISION,
         "snapshot_format": SNAPSHOT_FORMAT,
+        "hostname": app.hostname,
+        "url": url,
     }))
 }
 

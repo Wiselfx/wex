@@ -55,7 +55,13 @@ targets:
           - JetBrainsMono-Italic.ttf
           - JetBrainsMono-BoldItalic.ttf
           - SymbolsNerdFontMono-Regular.ttf
-        NSLocalNetworkUsageDescription: Wex connects to your Wex server on your network or tailnet.
+        NSLocalNetworkUsageDescription: Connects to Wex servers on the local network or tailnet.
+        NSCameraUsageDescription: Scans the QR code that wex-server pair prints.
+        # wex://add?url=…&name=… (wex-server pair): adds a server after confirmation.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wiselfx.wex
+            CFBundleURLSchemes:
+              - wex
         # Servers are reached over the tailnet (tailscale serve gives HTTPS) or plain ws:// on a
         # private network while developing.
         # Plain HTTP for local names and addresses only. NSAllowsArbitraryLoads is ignored

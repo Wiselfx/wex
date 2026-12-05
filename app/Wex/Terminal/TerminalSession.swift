@@ -24,6 +24,8 @@ final class TerminalSession {
     private(set) var inserting: [Attachment] = []
     /// The last upload failure, for an alert.
     var uploadError: String?
+    /// A picker to show for inserting files into the terminal.
+    var insertSource: AttachmentSource?
     /// Called when frames change the mirror, so the view can wake its display link.
     @ObservationIgnored var onActivity: (() -> Void)?
     /// Gives the terminal keyboard focus (set by the view).
@@ -32,6 +34,8 @@ final class TerminalSession {
     @ObservationIgnored var hasKeyboard: (() -> Bool)?
     /// Runs an action on the terminal view (set by the view).
     @ObservationIgnored var perform: ((TerminalAction) -> Void)?
+    /// The command palette was asked for (set by the screen).
+    @ObservationIgnored var onShowPalette: (() -> Void)?
     /// Another block was asked for (set by the screen).
     @ObservationIgnored var onSwitchBlock: ((BlockSwitch) -> Void)?
 

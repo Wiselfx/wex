@@ -40,6 +40,8 @@ pub struct TailnetConfig {
 pub struct Tailnet {
     pub http: Admitted<UnixStream>,
     pub https: Admitted<TlsStream<UnixStream>>,
+    /// `https://NAME.TAILNET.ts.net` once the certificate is installed.
+    pub url: watch::Receiver<Option<String>>,
 }
 
 /// Starts the node, listens on both ports, and begins watching login state and fetching
@@ -94,8 +96,9 @@ pub fn start(config: &TailnetConfig) -> anyhow::Result<Tailnet> {
         cert_domains: vec![],
     });
     watch_status(node, access, config.port, status_tx);
-    tokio::spawn(tls::refresh(api, certs, status_rx));
-    Ok(Tailnet { http, https })
+    let (url_tx, url) = watch::channel(None);
+    tokio::spawn(tls::refresh(api, certs, status_rx, url_tx));
+    Ok(Tailnet { http, https, url })
 }
 
 /// Polls status every 2 s: updates the owner, publishes the status, and logs changes (the

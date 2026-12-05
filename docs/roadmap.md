@@ -25,7 +25,8 @@ Phases. ✅ done, ⏳ open.
   process; block list with program marks and status; local notifications; rename; block
   switching (title menu, two-finger swipe, keys). ✅ Shell integration for zsh, bash and fish;
   prompt jumps. ✅ Photo and file upload: insert paths into the terminal, composer
-  attachments, pasted images. ⏳ Command palette, QR pairing, downloads.
+  attachments, pasted images. ✅ Command palette (terminals, commands, themes; fuzzy search). ✅ QR pairing
+  (`wex-server pair`, `wex://add` links, in-app scanner). ⏳ Downloads.
 - **P4, multiplexer and durability.** Sessions, windows, panes. `wex-ptyd`: programs survive
   upgrades. Restore after reboot.
 - **P5, extras.** Program status badges, resume records, `wex` CLI, `wex img` (SVG), SSH

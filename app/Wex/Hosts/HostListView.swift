@@ -1,10 +1,13 @@
 import SwiftUI
+import WexClient
 
 struct HostListView: View {
     @Environment(HostStore.self) private var store
     @State private var isAdding = false
     @State private var isShowingTailnet = false
     @State private var isShowingSettings = false
+    /// A `wex://add` link to confirm.
+    @Binding var incoming: HostLink?
 
     var body: some View {
         NavigationStack {
@@ -49,6 +52,9 @@ struct HostListView: View {
             }
             .sheet(isPresented: $isAdding) {
                 AddHostView()
+            }
+            .sheet(item: $incoming) { link in
+                AddHostView(link: link)
             }
             .sheet(isPresented: $isShowingTailnet) {
                 TailnetView()

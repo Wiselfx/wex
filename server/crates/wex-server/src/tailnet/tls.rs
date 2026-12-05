@@ -52,7 +52,12 @@ fn provider() -> Arc<CryptoProvider> {
 
 /// Fetches the certificate for the node's name once the node runs, then every
 /// [`REFRESH`]. Logs once if the tailnet does not issue certificates.
-pub async fn refresh(api: LocalApi, certs: Arc<Certificates>, mut status: watch::Receiver<Status>) {
+pub async fn refresh(
+    api: LocalApi,
+    certs: Arc<Certificates>,
+    mut status: watch::Receiver<Status>,
+    url: watch::Sender<Option<String>>,
+) {
     let mut reported_off = false;
     let domain = loop {
         let current = status.borrow_and_update().clone();
@@ -80,6 +85,7 @@ pub async fn refresh(api: LocalApi, certs: Arc<Certificates>, mut status: watch:
                     *certs.current.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
                     if first {
                         tracing::info!("tailnet: up at https://{domain}/");
+                        url.send_replace(Some(format!("https://{domain}")));
                         first = false;
                     }
                     REFRESH

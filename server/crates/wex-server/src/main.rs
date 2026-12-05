@@ -7,6 +7,8 @@ use tokio::net::{TcpListener, UnixListener};
 use tracing_subscriber::EnvFilter;
 use wex_server::{App, Config, router};
 
+mod pair;
+
 /// Wex terminal server.
 ///
 /// Serves terminal blocks over HTTP and WebSocket. Local listeners: loopback TCP and a Unix
@@ -16,6 +18,9 @@ use wex_server::{App, Config, router};
 #[derive(Parser, Debug)]
 #[command(version, about)]
 struct Args {
+    #[command(subcommand)]
+    action: Option<Action>,
+
     /// Local listener: `tcp://127.0.0.1:7650` or `unix:///path/to/sock`. Repeatable.
     /// Loopback addresses only.
     #[arg(long = "listen")]
@@ -63,6 +68,21 @@ struct Args {
     /// Program for new blocks instead of the login shell, e.g. `--command /bin/bash`.
     #[arg(long, num_args = 1..)]
     command: Vec<String>,
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum Action {
+    /// Print a QR code that adds the running server to the Wex app. The code holds the
+    /// server's tailnet address and a name, no credential: the device must also be admitted
+    /// on the tailnet (node owner, --tailnet-allow, --tailnet-allow-members).
+    Pair {
+        /// Name the app saves the server under. Default: the server's host name.
+        #[arg(long)]
+        name: Option<String>,
+        /// The running server's Unix socket. Default: $XDG_STATE_HOME/wex/server.sock.
+        #[arg(long, value_name = "PATH")]
+        socket: Option<PathBuf>,
+    },
 }
 
 enum Listen {
@@ -135,6 +155,9 @@ async fn run() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let args = Args::parse();
+    if let Some(Action::Pair { name, socket }) = &args.action {
+        return pair::run(socket.clone().unwrap_or_else(default_socket), name.clone()).await;
+    }
 
     let listen: Vec<Listen> = if args.listen.is_empty() {
         vec![
@@ -206,7 +229,7 @@ async fn run() -> anyhow::Result<()> {
     }
 
     if let Some(hostname) = &args.tailnet {
-        serve_tailnet(&args, hostname, &routes, &mut servers)?;
+        serve_tailnet(&args, hostname, &routes, &app, &mut servers)?;
     }
 
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -228,6 +251,7 @@ fn serve_tailnet(
     args: &Args,
     hostname: &str,
     routes: &axum::Router,
+    app: &std::sync::Arc<App>,
     servers: &mut tokio::task::JoinSet<std::io::Result<()>>,
 ) -> anyhow::Result<()> {
     let config = wex_server::tailnet::TailnetConfig {
@@ -246,6 +270,13 @@ fn serve_tailnet(
             .transpose()?,
     };
     let tailnet = wex_server::tailnet::start(&config)?;
+    let mut url = tailnet.url;
+    let app = app.clone();
+    tokio::spawn(async move {
+        while url.changed().await.is_ok() {
+            *app.url.write().unwrap_or_else(|e| e.into_inner()) = url.borrow().clone();
+        }
+    });
     let (http, https) = (routes.clone(), routes.clone());
     servers.spawn(async move { axum::serve(tailnet.http, http).await });
     servers.spawn(async move { axum::serve(tailnet.https, https).await });
@@ -274,6 +305,7 @@ fn serve_tailnet(
     _: &Args,
     _: &str,
     _: &axum::Router,
+    _: &std::sync::Arc<App>,
     _: &mut tokio::task::JoinSet<std::io::Result<()>>,
 ) -> anyhow::Result<()> {
     bail!("--tailnet: built without the `tailnet` feature")

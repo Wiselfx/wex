@@ -1,11 +1,23 @@
 import SwiftUI
+import WexClient
 
+/// Adds a server by address, by scanning the QR code `wex-server pair` prints, or from a
+/// `wex://add` link (shown here for confirmation before anything is saved).
 struct AddHostView: View {
     @Environment(HostStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var viaTailnet = true
     @State private var name = ""
     @State private var address = ""
+    @State private var isScanning = false
+
+    init(link: HostLink? = nil) {
+        if let link {
+            _address = State(initialValue: link.url.absoluteString)
+            _name = State(initialValue: link.name)
+            _viaTailnet = State(initialValue: link.isTailnet)
+        }
+    }
 
     private var url: URL? {
         let trimmed = address.trimmingCharacters(in: .whitespaces)
@@ -18,9 +30,22 @@ struct AddHostView: View {
         return url
     }
 
+    /// A saved server with the same address.
+    private var existing: SavedHost? {
+        guard let url else { return nil }
+        return store.hosts.first { $0.url.host()?.lowercased() == url.host()?.lowercased() && $0.url.port == url.port }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if QRScannerView.isAvailable {
+                    Section {
+                        Button("Scan QR Code", systemImage: "qrcode.viewfinder") { isScanning = true }
+                    } footer: {
+                        Text("`wex-server pair` on the server prints the code. The code holds the address, no credential; the device must be admitted on the tailnet.")
+                    }
+                }
                 Section {
                     TextField("Address", text: $address, prompt: Text("wex.tail1234.ts.net"))
                         .textContentType(.URL)
@@ -30,7 +55,12 @@ struct AddHostView: View {
                     TextField("Name", text: $name, prompt: Text(url?.host() ?? "Name"))
                     Toggle("Via Tailnet", isOn: $viaTailnet)
                 } footer: {
-                    Text("Address of a wex-server. `--tailnet NAME` serves on NAME.TAILNET.ts.net; scheme optional: https via tailnet, otherwise http. Via Tailnet: connect through the in-app tailnet node.")
+                    if let existing {
+                        Text("Already added as \(existing.name).")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("Address of a wex-server. `--tailnet NAME` serves on NAME.TAILNET.ts.net; scheme optional: https via tailnet, otherwise http. Via Tailnet: connect through the in-app tailnet node.")
+                    }
                 }
             }
             .navigationTitle("Add Server")
@@ -40,15 +70,35 @@ struct AddHostView: View {
                     Button("Cancel", role: .cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        guard let url else { return }
-                        let label = name.isEmpty ? (url.host() ?? url.absoluteString) : name
-                        store.add(SavedHost(name: label, url: url, viaTailnet: viaTailnet))
-                        dismiss()
+                    Button("Add", action: add)
+                        .disabled(url == nil || existing != nil)
+                }
+            }
+            .sheet(isPresented: $isScanning) {
+                NavigationStack {
+                    QRScannerView { link in
+                        address = link.url.absoluteString
+                        name = link.name
+                        viaTailnet = link.isTailnet
+                        isScanning = false
                     }
-                    .disabled(url == nil)
+                    .ignoresSafeArea()
+                    .navigationTitle("Scan QR Code")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel", role: .cancel) { isScanning = false }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func add() {
+        guard let url else { return }
+        let label = name.isEmpty ? (url.host() ?? url.absoluteString) : name
+        store.add(SavedHost(name: label, url: url, viaTailnet: viaTailnet))
+        dismiss()
     }
 }

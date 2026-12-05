@@ -3,12 +3,22 @@ import UIKit
 import WexProtocol
 
 /// The terminal of one block, switchable to the server's other blocks: title menu, two-finger
-/// swipe, ⌘[ ⌘] and ⌘1 to ⌘9. Pages slide in the direction of travel.
+/// swipe, ⌘[ ⌘], ⌘1 to ⌘9 and the command palette. Pages slide in the direction of travel.
 struct TerminalScreen: View {
     private let server: ServerSession
+    @Environment(TerminalSettings.self) private var settings
+    @Environment(\.dismiss) private var dismiss
     @State private var blockID: BlockID
     @State private var forward = true
     @State private var opensKeyboard = false
+    /// The shown page's session.
+    @State private var session: TerminalSession?
+    @State private var showsPalette = false
+    @State private var showsSettings = false
+    @State private var isRenaming = false
+    @State private var newName = ""
+    @State private var isClosing = false
+    @State private var actionError: String?
     private let initial: BlockInfo
 
     init(server: ServerSession, block: BlockInfo) {
@@ -19,7 +29,10 @@ struct TerminalScreen: View {
 
     var body: some View {
         ZStack {
-            TerminalPage(server: server, block: block, opensKeyboard: opensKeyboard) { request, hadKeyboard in
+            TerminalPage(server: server, block: block, opensKeyboard: opensKeyboard) { shown in
+                session = shown
+                shown.onShowPalette = { showsPalette = true }
+            } onSwitch: { request, hadKeyboard in
                 switchBlock(request, keepingKeyboard: hadKeyboard)
             }
             .id(blockID)
@@ -29,6 +42,11 @@ struct TerminalScreen: View {
             ))
         }
         .clipped()
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Command Palette", systemImage: "command") { showsPalette = true }
+            }
+        }
         .toolbarTitleMenu {
             if server.blocks.count > 1 {
                 Picker("Terminal", selection: selection) {
@@ -38,6 +56,30 @@ struct TerminalScreen: View {
                 }
                 .pickerStyle(.inline)
             }
+            Button("Rename…", systemImage: "pencil", action: startRename)
+            Button("Close Terminal…", systemImage: "xmark", role: .destructive) { isClosing = true }
+        }
+        .sheet(isPresented: $showsPalette) {
+            CommandPalette(blocks: server.blocks, current: blockID, commands: commands) { id in
+                show(id, keepingKeyboard: session?.hasKeyboard?() ?? false)
+            }
+        }
+        .sheet(isPresented: $showsSettings) { SettingsView() }
+        .alert("Rename Terminal", isPresented: $isRenaming) {
+            TextField("Name", text: $newName)
+            Button("Rename") { Task { await rename() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("An empty name shows the program's title.")
+        }
+        .confirmationDialog("Close Terminal?", isPresented: $isClosing, titleVisibility: .visible) {
+            Button("Close", role: .destructive) { Task { await close() } }
+        } message: {
+            Text("Ends \(block.process.isEmpty ? "the program" : block.process) and its history.")
+        }
+        .alert("Request Failed", isPresented: hasActionError) {
+        } message: {
+            Text(actionError ?? "")
         }
     }
 
@@ -48,6 +90,74 @@ struct TerminalScreen: View {
     private var selection: Binding<BlockID> {
         Binding { blockID } set: { show($0, keepingKeyboard: false) }
     }
+
+    private var hasActionError: Binding<Bool> {
+        Binding { actionError != nil } set: { if !$0 { actionError = nil } }
+    }
+
+    // MARK: Commands
+
+    private var commands: [PaletteCommand] {
+        let session = session
+        var list: [PaletteCommand] = [
+            PaletteCommand(id: "terminal.new", title: String(localized: "New Terminal"), symbol: "plus", keywords: ["create", "shell", "tab"]) {
+                Task { await newTerminal() }
+            },
+            PaletteCommand(id: "terminal.rename", title: String(localized: "Rename Terminal"), symbol: "pencil", keywords: ["name", "title"], run: startRename),
+            PaletteCommand(id: "terminal.close", title: String(localized: "Close Terminal"), symbol: "xmark", keywords: ["kill", "end", "quit"]) { isClosing = true },
+            PaletteCommand(id: "composer.open", title: String(localized: "Compose Input"), symbol: "square.and.pencil", keywords: ["composer", "message", "prompt", "write"]) {
+                session?.isComposing = true
+            },
+            PaletteCommand(id: "insert.photo", title: String(localized: "Insert Photo…"), symbol: "photo", keywords: ["upload", "image", "picture", "screenshot"]) {
+                session?.insertSource = .photos
+            },
+            PaletteCommand(id: "insert.file", title: String(localized: "Insert File…"), symbol: "doc", keywords: ["upload", "document", "path"]) {
+                session?.insertSource = .files
+            },
+            PaletteCommand(id: "keyboard.show", title: String(localized: "Show Keyboard"), symbol: "keyboard", keywords: ["type"]) {
+                session?.isComposing = false
+                session?.showKeyboard?()
+            },
+            PaletteCommand(id: "prompt.previous", title: String(localized: "Jump to Previous Prompt"), symbol: "chevron.up", shortcut: "⌘↑", keywords: ["scroll", "command", "history"]) {
+                session?.perform?(.previousPrompt)
+            },
+            PaletteCommand(id: "prompt.next", title: String(localized: "Jump to Next Prompt"), symbol: "chevron.down", shortcut: "⌘↓", keywords: ["scroll", "command", "history"]) {
+                session?.perform?(.nextPrompt)
+            },
+            PaletteCommand(id: "scroll.top", title: String(localized: "Scroll to Top"), symbol: "arrow.up.to.line", shortcut: "⌘↖", keywords: ["history", "start"]) {
+                session?.perform?(.top)
+            },
+            PaletteCommand(id: "scroll.bottom", title: String(localized: "Scroll to Bottom"), symbol: "arrow.down.to.line", shortcut: "⌘↘", keywords: ["live", "end", "latest"]) {
+                session?.perform?(.bottom)
+            },
+            PaletteCommand(id: "font.increase", title: String(localized: "Increase Font Size"), symbol: "textformat.size.larger", shortcut: "⌘+", keywords: ["bigger", "zoom in", "text"]) {
+                settings.fontSize = min(settings.fontSize + 1, Double(TerminalFont.sizes.upperBound))
+            },
+            PaletteCommand(id: "font.decrease", title: String(localized: "Decrease Font Size"), symbol: "textformat.size.smaller", shortcut: "⌘-", keywords: ["smaller", "zoom out", "text"]) {
+                settings.fontSize = max(settings.fontSize - 1, Double(TerminalFont.sizes.lowerBound))
+            },
+            PaletteCommand(id: "font.reset", title: String(localized: "Reset Font Size"), symbol: "textformat.size", shortcut: "⌘0", keywords: ["zoom", "text", "default"]) {
+                settings.fontSize = Double(TerminalUIView.defaultFontSize)
+            },
+            PaletteCommand(id: "theme.change", title: String(localized: "Change Theme…"), symbol: "paintpalette", keywords: ["colors", "palette", "appearance", "dark", "light"], page: .themes),
+            PaletteCommand(id: "settings.open", title: String(localized: "Settings…"), symbol: "gear", keywords: ["preferences", "options"]) {
+                showsSettings = true
+            },
+        ]
+        if server.blocks.count > 1 {
+            list.insert(contentsOf: [
+                PaletteCommand(id: "terminal.previous", title: String(localized: "Previous Terminal"), symbol: "chevron.left", shortcut: "⌘[", keywords: ["switch", "tab"]) {
+                    switchBlock(.offset(-1), keepingKeyboard: false)
+                },
+                PaletteCommand(id: "terminal.next", title: String(localized: "Next Terminal"), symbol: "chevron.right", shortcut: "⌘]", keywords: ["switch", "tab"]) {
+                    switchBlock(.offset(1), keepingKeyboard: false)
+                },
+            ], at: 1)
+        }
+        return list
+    }
+
+    // MARK: Actions
 
     private func switchBlock(_ request: BlockSwitch, keepingKeyboard: Bool) {
         let ids = server.blocks.map(\.id)
@@ -70,6 +180,45 @@ struct TerminalScreen: View {
         opensKeyboard = keepingKeyboard
         UISelectionFeedbackGenerator().selectionChanged()
         withAnimation(.smooth(duration: 0.3)) { blockID = id }
+    }
+
+    private func startRename() {
+        newName = block.name
+        isRenaming = true
+    }
+
+    private func rename() async {
+        do {
+            try await server.renameBlock(blockID, to: newName.trimmingCharacters(in: .whitespaces))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func newTerminal() async {
+        do {
+            let created = try await server.createBlock()
+            show(created.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Closes the block and shows its neighbour, or leaves when it was the last.
+    private func close() async {
+        let closing = blockID
+        let ids = server.blocks.map(\.id)
+        let neighbour = ids.count > 1 ? ids[((ids.firstIndex(of: closing) ?? 0) + 1) % ids.count] : nil
+        do {
+            try await server.closeBlock(closing)
+            if let neighbour, neighbour != closing {
+                show(neighbour, keepingKeyboard: false)
+            } else {
+                dismiss()
+            }
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     private static func name(of block: BlockInfo) -> String {

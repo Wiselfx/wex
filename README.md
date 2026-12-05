@@ -88,6 +88,11 @@ logins; with `--tailnet-allow-members`, every identified member. All others are 
 logged. A tagged node has no owner; only `--tailnet-allow` and `--tailnet-allow-members`
 apply.
 
+Pairing. `wex-server pair [--name NAME]` asks the running server (Unix socket) for its
+tailnet HTTPS address and prints it as a QR code: `wex://add?url=URL&name=NAME`. The iPhone
+camera or the app's Add Server, Scan QR Code reads it; the app asks before saving. The code
+holds no credential: admission still applies.
+
 Funnel is never enabled.
 
 App: an in-app TailscaleKit node, device `wex-iphone`, separate from the Tailscale app and

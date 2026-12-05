@@ -9,15 +9,20 @@ struct TerminalPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(TerminalSettings.self) private var settings
     @State private var composerHeight: CGFloat = 0
-    @State private var insertSource: AttachmentSource?
     @Environment(\.colorScheme) private var colorScheme
     private let block: BlockInfo
     private let server: ServerSession
 
     private let opensKeyboard: Bool
     private let onSwitch: (BlockSwitch, _ hadKeyboard: Bool) -> Void
+    private let onShown: (TerminalSession) -> Void
 
-    init(server: ServerSession, block: BlockInfo, opensKeyboard: Bool, onSwitch: @escaping (BlockSwitch, Bool) -> Void) {
+    init(
+        server: ServerSession, block: BlockInfo, opensKeyboard: Bool,
+        onShown: @escaping (TerminalSession) -> Void,
+        onSwitch: @escaping (BlockSwitch, Bool) -> Void
+    ) {
+        self.onShown = onShown
         self.block = block
         self.server = server
         self.opensKeyboard = opensKeyboard
@@ -62,8 +67,8 @@ struct TerminalPage: View {
                 }
                 Menu("More", systemImage: "ellipsis") {
                     Section {
-                        Button("Insert Photo…", systemImage: "photo") { insertSource = .photos }
-                        Button("Insert File…", systemImage: "doc") { insertSource = .files }
+                        Button("Insert Photo…", systemImage: "photo") { session.insertSource = .photos }
+                        Button("Insert File…", systemImage: "doc") { session.insertSource = .files }
                     }
                     Section {
                         Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
@@ -77,7 +82,7 @@ struct TerminalPage: View {
                 .menuActionDismissBehavior(.disabled)
             }
         }
-        .attachmentPickers(source: $insertSource) { attachments in
+        .attachmentPickers(source: $session.insertSource) { attachments in
             Task { await session.insert(attachments) }
         } failed: { session.uploadError = $0 }
         .alert("Upload Failed", isPresented: hasUploadError) {
@@ -87,6 +92,7 @@ struct TerminalPage: View {
         .onAppear {
             server.shownBlock = block.id
             session.onSwitchBlock = { [session] request in onSwitch(request, session.hasKeyboard?() ?? false) }
+            onShown(session)
         }
         .task {
             // Keeps the keyboard up across a block switch.

@@ -1,0 +1,161 @@
+import Ghostty
+import SwiftUI
+import WexClient
+import WexProtocol
+
+/// Search over the server's terminals and the terminal's commands. With no query: recent
+/// commands, terminals, all commands. Return runs the first result.
+struct CommandPalette: View {
+    let blocks: [BlockInfo]
+    let current: BlockID
+    let commands: [PaletteCommand]
+    let showBlock: (BlockID) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var path: [PaletteCommand.Page] = []
+    @AppStorage("palette.recent") private var recentIDs = ""
+    private static let recentCount = 4
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                if query.isEmpty {
+                    if !recent.isEmpty {
+                        Section("Recent") { ForEach(recent) { row($0) } }
+                    }
+                    if blocks.count > 1 {
+                        Section("Terminals") { ForEach(blocks) { row($0) } }
+                    }
+                    Section("Commands") { ForEach(commands) { row($0) } }
+                } else {
+                    ForEach(results) { result in
+                        switch result {
+                        case let .block(block): row(block)
+                        case let .command(command): row(command)
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if !query.isEmpty, results.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search commands and terminals")
+            .onSubmit(of: .search) { results.first.map(choose) }
+            .navigationTitle("Commands")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
+            .navigationDestination(for: PaletteCommand.Page.self) { page in
+                switch page {
+                case .themes: ThemePalettePage()
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    // MARK: Rows
+
+    private func row(_ block: BlockInfo) -> some View {
+        Button {
+            choose(.block(block))
+        } label: {
+            HStack(spacing: 12) {
+                ProgramIcon(block: block, size: 20)
+                Text(block.displayName.isEmpty ? String(localized: "Terminal") : block.displayName)
+                    .lineLimit(1)
+                Spacer()
+                ActivityBadge(activity: block.activity)
+                if block.id == current {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                        .accessibilityLabel("Current")
+                }
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder private func row(_ command: PaletteCommand) -> some View {
+        if let page = command.page {
+            NavigationLink(value: page) { label(command) }
+                .simultaneousGesture(TapGesture().onEnded { remember(command) })
+        } else {
+            Button {
+                choose(.command(command))
+            } label: {
+                label(command)
+            }
+            .foregroundStyle(.primary)
+        }
+    }
+
+    private func label(_ command: PaletteCommand) -> some View {
+        HStack {
+            Label(command.title, systemImage: command.symbol)
+            Spacer()
+            if let shortcut = command.shortcut {
+                Text(verbatim: shortcut)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Results
+
+    private enum Result: Identifiable {
+        case block(BlockInfo)
+        case command(PaletteCommand)
+
+        var id: String {
+            switch self {
+            case let .block(block): "block:\(block.id)"
+            case let .command(command): command.id
+            }
+        }
+    }
+
+    private var results: [Result] {
+        let blockResults: [(Int, Result)] = blocks.compactMap { block in
+            FuzzyMatch.score(query, in: [block.displayName, block.process, block.pwd, block.activity.message])
+                .map { ($0, .block(block)) }
+        }
+        let commandResults: [(Int, Result)] = commands.compactMap { command in
+            FuzzyMatch.score(query, in: [command.title] + command.keywords).map { ($0, .command(command)) }
+        }
+        return (blockResults + commandResults).sorted { $0.0 > $1.0 }.map(\.1)
+    }
+
+    private var recent: [PaletteCommand] {
+        recentIDs.split(separator: ",").compactMap { id in commands.first { $0.id == id } }
+    }
+
+    private func choose(_ result: Result) {
+        switch result {
+        case let .block(block):
+            dismiss()
+            showBlock(block.id)
+        case let .command(command):
+            remember(command)
+            if let page = command.page {
+                path.append(page)
+            } else {
+                dismiss()
+                command.run()
+            }
+        }
+    }
+
+    private func remember(_ command: PaletteCommand) {
+        var ids = recentIDs.split(separator: ",").map(String.init).filter { $0 != command.id }
+        ids.insert(command.id, at: 0)
+        recentIDs = ids.prefix(Self.recentCount).joined(separator: ",")
+    }
+}
