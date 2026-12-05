@@ -33,6 +33,20 @@ public actor DataConnection {
         }
     }
 
+    /// Round-trips a WebSocket ping, so a dead connection (e.g. after a network change) is
+    /// noticed in seconds rather than after a TCP timeout.
+    public func ping() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            task.sendPing { error in
+                if let error {
+                    continuation.resume(throwing: ClientError.disconnected("\(error)"))
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
     public func close() {
         task.cancel(with: .normalClosure, reason: nil)
         receiver?.cancel()

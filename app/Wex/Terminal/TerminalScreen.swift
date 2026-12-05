@@ -3,6 +3,7 @@ import WexProtocol
 
 struct TerminalScreen: View {
     @State private var session: TerminalSession
+    @Environment(\.scenePhase) private var scenePhase
     private let block: BlockInfo
 
     init(server: ServerSession, block: BlockInfo) {
@@ -20,25 +21,31 @@ struct TerminalScreen: View {
         .navigationTitle(block.title.isEmpty ? String(localized: "Terminal") : block.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { session.stop() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { session.resume() }
+        }
     }
 
     @ViewBuilder private var banner: some View {
-        switch session.status {
-        case .attaching:
+        switch session.state {
+        case .connecting:
             ProgressView()
                 .padding()
         case .live:
             EmptyView()
+        case .reconnecting:
+            notice("Reconnecting…", systemImage: "arrow.clockwise")
         case let .exited(code):
-            Label("Exited with code \(code)", systemImage: "stop.circle")
-                .padding(8)
-                .background(.regularMaterial, in: .capsule)
-                .padding()
-        case let .failed(message):
-            Label(message, systemImage: "exclamationmark.triangle")
-                .padding(8)
-                .background(.regularMaterial, in: .capsule)
-                .padding()
+            notice("Exited with code \(code)", systemImage: "stop.circle")
+        case .closed:
+            notice("This terminal was closed", systemImage: "xmark.circle")
         }
+    }
+
+    private func notice(_ text: LocalizedStringKey, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .padding(8)
+            .background(.regularMaterial, in: .capsule)
+            .padding()
     }
 }

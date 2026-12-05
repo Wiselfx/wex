@@ -16,6 +16,50 @@ iPhone app (Swift)                                  Server (Rust)
           reachable over the tailnet (tailscale serve), never the public internet
 ```
 
+## Code map
+
+Both sides have the same three layers. Each layer depends only on the ones above it, and
+each has one job:
+
+| Layer | Rust (`server/crates/`) | Swift (`app/WexKit/Sources/`) | Job |
+|---|---|---|---|
+| Wire | `wex-protocol` | `WexProtocol` | Message and frame types, snapshot record framing. No I/O, no libghostty. |
+| Terminal | `wex-term` | `Ghostty` | libghostty-vt wrappers: engine and snapshots (server); terminal, snapshot restore, render state, key encoding (app). |
+| Service | `wex-server` | `WexClient` | Networking and lifecycles: blocks, channels, backpressure (server); connections, block mirror, reconnecting link (app). |
+
+On top of them, the iOS app (`app/Wex/`) is UI only, one folder per screen:
+
+- `Hosts`: saved servers.
+- `Server`: one server's connection and its terminals.
+- `Terminal`: an open terminal. Its `Rendering/` folder is the only code that draws, so
+  swapping renderers (Core Text → Metal) replaces that one folder.
+
+The app has no networking or protocol logic of its own: everything that can be tested
+without a screen lives in WexKit.
+
+### Where a change goes
+
+- **A new message or field:** both wire crates, plus a golden fixture
+  (`WEX_UPDATE_FIXTURES=1 cargo test`); the Swift fixture tests then fail until Swift
+  matches. Then `docs/protocol.md`.
+- **Terminal behavior** (modes, rendering data, input): the terminal layer, with a test
+  that feeds bytes to a real libghostty terminal.
+- **Connection behavior** (attach, reconnect, backpressure): the service layer, with an
+  end-to-end test against the real server.
+- **Screens and gestures:** the app only.
+
+### What catches a mistake
+
+| If you break… | This fails |
+|---|---|
+| The wire format on either side | Golden fixture tests (Rust writes them, Swift and Rust check them) |
+| Snapshot decoding across languages | `protocol/fixtures/snapshot` and the recorded attach stream in `protocol/fixtures/stream` |
+| The Ghostty pin drifting between sides | `scripts/check-ghostty-pin.sh` in CI |
+| Server behavior: streaming, resync, multi-client | `wex-server` end-to-end tests (real shells, a libghostty mirror) |
+| The Swift client against the server: attach, I/O, reconnect | WexKit's end-to-end and block-link suites (real server process) |
+| WexKit on iOS itself | `xcodebuild test` on an iPhone simulator in CI |
+| The app build | Unsigned archive in CI (Xcode 27) |
+
 ## A block
 
 A block is one PTY, one program and one libghostty-vt terminal. On the server each block has:
