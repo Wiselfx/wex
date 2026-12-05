@@ -1,0 +1,72 @@
+name: app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wexkit-linux:
+    name: WexKit (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 40
+    steps:
+      - name: Tools
+        run: apt-get update -qq && apt-get install -y -qq curl xz-utils git python3 >/dev/null
+
+      - uses: actions/checkout@v4
+
+      - name: Install Zig
+        run: echo "$(scripts/install-zig.sh "$RUNNER_TEMP/zig")" >> "$GITHUB_PATH"
+
+      - name: Cache libghostty
+        uses: actions/cache@v4
+        with:
+          path: app/WexKit/Vendor
+          key: libghostty-linux-${{ hashFiles('ghostty.pin', 'scripts/build-libghostty.sh') }}
+
+      - name: Build libghostty-vt
+        run: '[ -f app/WexKit/Vendor/linux/lib/libghostty-vt.a ] || scripts/build-libghostty.sh'
+
+      - name: Test
+        run: swift test --package-path app/WexKit
+
+  wexkit-apple:
+    name: WexKit and app (Xcode 27)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 27
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_27.1*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XCODE" ] || XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then
+            echo "::error::No Xcode 27 on this runner image"
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+          swift --version
+
+      - name: Install Zig
+        run: echo "$(scripts/install-zig.sh "$RUNNER_TEMP/zig")" >> "$GITHUB_PATH"
+
+      - name: Cache libghostty xcframework
+        uses: actions/cache@v4
+        with:
+          path: app/WexKit/Vendor/GhosttyVt.xcframework
+          key: libghostty-apple-${{ hashFiles('ghostty.pin', 'scripts/build-libghostty.sh') }}
+
+      - name: Build libghostty-vt xcframework
+        run: '[ -d app/WexKit/Vendor/GhosttyVt.xcframework ] || scripts/build-libghostty.sh'
+
+      - name: Test WexKit (macOS)
+        run: swift test --package-path app/WexKit
