@@ -18,7 +18,15 @@ use wex_protocol::{
     },
 };
 
-use crate::{App, block::BlockCmd, host::HostError};
+use crate::{
+    App,
+    block::BlockCmd,
+    host::{HostError, check_layout},
+    layout::LayoutError,
+};
+use wex_protocol::session::{
+    GridSize, NewBlocksResult, NewSplit, NewWindow, SessionCreate, SessionListResult, SessionView,
+};
 
 pub async fn upgrade(ws: WebSocketUpgrade, State(app): State<Arc<App>>) -> HttpResponse {
     ws.protocols([CONTROL_SUBPROTOCOL])
@@ -177,6 +185,109 @@ async fn handle(
             }
             Err(e) => host_error(id, e),
         },
+        Call::SessionList => Response::ok(
+            id,
+            &SessionListResult {
+                sessions: app.host.sessions(|s| Ok(s.list())).unwrap_or_default(),
+            },
+        ),
+        Call::SessionCreate(r) => reply(id, session_create(app, r)),
+        Call::SessionDestroy(r) => reply(
+            id,
+            app.host.sessions(|s| s.destroy(r.session)).map(|blocks| {
+                app.host.close_blocks(&blocks);
+                Empty {}
+            }),
+        ),
+        Call::SessionView(r) => reply(id, app.host.sessions(|s| s.view(r.session))),
+        Call::SessionSetLabel(r) => {
+            done(id, app.host.sessions(|s| s.set_label(r.session, &r.label)))
+        }
+        Call::SessionNewWindow(r) => reply(id, new_window(app, r)),
+        Call::SessionNewSplit(r) => reply(id, new_split(app, r)),
+        Call::SessionCloseWindow(r) => reply(
+            id,
+            app.host
+                .sessions(|s| s.close_window(r.session, r.window))
+                .map(|blocks| {
+                    app.host.close_blocks(&blocks);
+                    Empty {}
+                }),
+        ),
+        Call::SessionSetWindowLabel(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.set_window_label(r.session, r.window, &r.label)),
+        ),
+        Call::SessionMoveWindow(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.move_window(r.session, r.window, r.before_window)),
+        ),
+        Call::SessionFocusWindow(r) => match r.window {
+            Some(window) => done(id, app.host.sessions(|s| s.focus_window(r.session, window))),
+            None => Response::err(id, ErrorCode::BadRequest, "window is required"),
+        },
+        Call::SessionFocusBlock(r) => {
+            done(id, app.host.sessions(|s| s.focus_block(r.session, r.block)))
+        }
+        Call::SessionFocusDirection(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.focus_direction(r.session, r.direction, r.wrap)),
+        ),
+        Call::SessionFocusNextPane(r) => done(
+            id,
+            app.host.sessions(|s| s.focus_pane(r.session, 1, r.wrap)),
+        ),
+        Call::SessionFocusPreviousPane(r) => done(
+            id,
+            app.host.sessions(|s| s.focus_pane(r.session, -1, r.wrap)),
+        ),
+        Call::SessionFocusNextWindow(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.focus_window_step(r.session, 1, r.wrap)),
+        ),
+        Call::SessionFocusPreviousWindow(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.focus_window_step(r.session, -1, r.wrap)),
+        ),
+        Call::SessionZoomBlock(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.zoom(r.session, r.block, r.window, r.zoom)),
+        ),
+        Call::SessionResizePane(r) => done(
+            id,
+            app.host.sessions(|s| {
+                s.resize(
+                    r.session,
+                    r.direction,
+                    r.before_block,
+                    r.after_block,
+                    r.ratio,
+                )
+            }),
+        ),
+        Call::SessionSwapBlocks(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.swap(r.session, r.block, r.other_block)),
+        ),
+        Call::SessionMoveBlock(r) => match app.host.get(r.block) {
+            Ok(_) => done(
+                id,
+                app.host.sessions(|s| {
+                    s.move_block(r.session, r.block, r.anchor, r.direction, r.side, r.ratio)
+                }),
+            ),
+            Err(e) => host_error(id, e),
+        },
+        Call::SessionDetachBlock(r) => {
+            done(id, app.host.sessions(|s| s.detach(r.session, r.block)))
+        }
         Call::BlockFocus(r) => match app.host.get(r.block) {
             Ok(h) => {
                 h.send(BlockCmd::Focus);
@@ -275,6 +386,95 @@ async fn handle(
     response
 }
 
+const DEFAULT_SIZE: GridSize = GridSize { cols: 80, rows: 24 };
+
+fn reply<T: serde::Serialize>(id: u64, result: Result<T, HostError>) -> Response {
+    match result {
+        Ok(value) => Response::ok(id, &value),
+        Err(e) => host_error(id, e),
+    }
+}
+
+fn done(id: u64, result: Result<(), HostError>) -> Response {
+    reply(id, result.map(|()| Empty {}))
+}
+
+fn session_create(app: &App, r: SessionCreate) -> Result<SessionView, HostError> {
+    app.host.sessions(|s| s.check_can_create())?;
+    let Some(layout) = &r.layout else {
+        return app.host.sessions(|s| {
+            let session = s.create(r.label.as_deref())?;
+            s.view(session)
+        });
+    };
+    let node = app
+        .host
+        .spawn_layout(layout, r.size.unwrap_or(DEFAULT_SIZE))?;
+    let blocks = node.leaves();
+    let result = app.host.sessions(|s| {
+        let session = s.create(r.label.as_deref())?;
+        s.add_window(session, None, node, true)?;
+        s.view(session)
+    });
+    if result.is_err() {
+        app.host.close_blocks(&blocks);
+    }
+    result
+}
+
+fn new_window(app: &App, r: NewWindow) -> Result<NewBlocksResult, HostError> {
+    let count = check_layout(&r.layout)?;
+    app.host
+        .sessions(|s| s.check_new_window(r.session, count))?;
+    let node = app
+        .host
+        .spawn_layout(&r.layout, r.size.unwrap_or(DEFAULT_SIZE))?;
+    let blocks = node.leaves();
+    let result = app
+        .host
+        .sessions(|s| s.add_window(r.session, r.label.as_deref(), node, r.focus.unwrap_or(true)));
+    match result {
+        Ok(window) => Ok(NewBlocksResult { window, blocks }),
+        Err(e) => {
+            app.host.close_blocks(&blocks);
+            Err(e)
+        }
+    }
+}
+
+fn new_split(app: &App, r: NewSplit) -> Result<NewBlocksResult, HostError> {
+    let count = check_layout(&r.layout)?;
+    let ratio = crate::layout::check_ratio(r.ratio)?;
+    // The anchor is chosen before the blocks start, so a focus change meanwhile does not
+    // move the split.
+    let (window, anchor) = app
+        .host
+        .sessions(|s| s.split_target(r.session, r.anchor.as_deref(), r.window, count))?;
+    let node = app
+        .host
+        .spawn_layout(&r.layout, r.size.unwrap_or(DEFAULT_SIZE))?;
+    let blocks = node.leaves();
+    let result = app.host.sessions(|s| {
+        s.insert(
+            r.session,
+            window,
+            anchor,
+            node,
+            r.direction,
+            r.side,
+            ratio,
+            r.focus,
+        )
+    });
+    match result {
+        Ok(()) => Ok(NewBlocksResult { window, blocks }),
+        Err(e) => {
+            app.host.close_blocks(&blocks);
+            Err(e)
+        }
+    }
+}
+
 fn host_error(id: u64, e: HostError) -> Response {
     let code = match e {
         HostError::NotFound(_) => ErrorCode::NotFound,
@@ -283,6 +483,11 @@ fn host_error(id: u64, e: HostError) -> Response {
         HostError::Spawn(_) => ErrorCode::Internal,
         HostError::NothingToReopen => ErrorCode::NotFound,
         HostError::NoDirectory(_) => ErrorCode::BadRequest,
+        HostError::Layout(ref l) => match l {
+            LayoutError::SessionNotFound(_) | LayoutError::NotFound(_) => ErrorCode::NotFound,
+            LayoutError::BadRequest(_) => ErrorCode::BadRequest,
+            LayoutError::Limit(_) => ErrorCode::LimitReached,
+        },
     };
     Response::err(id, code, e.to_string())
 }

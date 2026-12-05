@@ -1,0 +1,14 @@
+{
+  "id": 31,
+  "method": "session.new_split",
+  "params": {
+    "anchor": "block:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e2f",
+    "direction": "vertical",
+    "focus": true,
+    "layout": {
+      "block": {}
+    },
+    "session": "session:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e31",
+    "side": "after"
+  }
+}

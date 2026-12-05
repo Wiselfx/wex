@@ -13,6 +13,7 @@
 pub mod control;
 pub mod data;
 pub mod ids;
+pub mod session;
 pub mod snapshot;
 
 /// Protocol revision. Bump on any wire change; clients send theirs in `hello`.

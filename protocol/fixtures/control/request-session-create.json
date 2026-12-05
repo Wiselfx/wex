@@ -1,0 +1,29 @@
+{
+  "id": 30,
+  "method": "session.create",
+  "params": {
+    "label": "api",
+    "layout": {
+      "split": {
+        "after": {
+          "block": {}
+        },
+        "before": {
+          "block": {
+            "command": [
+              "vim"
+            ],
+            "cwd": "~/src/api",
+            "name": "editor"
+          }
+        },
+        "direction": "horizontal",
+        "ratio": 0.6
+      }
+    },
+    "size": {
+      "cols": 120,
+      "rows": 40
+    }
+  }
+}

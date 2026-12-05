@@ -90,6 +90,24 @@ typed_id!(
     "block"
 );
 
+typed_id!(
+    /// A group of windows, such as one project's.
+    SessionId,
+    "session"
+);
+
+typed_id!(
+    /// A tab in a session, holding a split layout of blocks.
+    WindowId,
+    "window"
+);
+
+typed_id!(
+    /// A division of a window's space between two parts of its layout.
+    SplitId,
+    "split"
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,6 +9,7 @@ pub mod config;
 pub mod download;
 pub mod events;
 pub mod host;
+pub mod layout;
 pub mod ports;
 pub mod process;
 pub mod shell;

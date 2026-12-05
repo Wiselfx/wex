@@ -16,6 +16,7 @@ use std::{
 use wex_protocol::{
     control::{BlockCreate, BlockInfo, EventKind},
     ids::BlockId,
+    session::{GridSize, LayoutInput},
 };
 use wex_term::EngineConfig;
 
@@ -23,6 +24,7 @@ use crate::{
     block::{self, BlockCmd, BlockHandle, SpawnSpec},
     config::Config,
     events::Events,
+    layout::{self, Change, LayoutError, Node, Placement, Sessions},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +41,8 @@ pub enum HostError {
     NothingToReopen,
     #[error("no such directory: {0}")]
     NoDirectory(String),
+    #[error(transparent)]
+    Layout(#[from] LayoutError),
 }
 
 /// Longest hold for an undoable close.
@@ -50,6 +54,8 @@ const MAX_HELD: usize = 16;
 struct Held {
     handle: BlockHandle,
     until: Instant,
+    /// Where it was shown, to put it back.
+    placement: Option<Placement>,
 }
 
 pub struct Host {
@@ -58,6 +64,7 @@ pub struct Host {
     blocks: Mutex<HashMap<BlockId, BlockHandle>>,
     /// Undoable closes, oldest first.
     held: Arc<Mutex<Vec<Held>>>,
+    sessions: Mutex<Sessions>,
     next_sub: AtomicU64,
 }
 
@@ -68,6 +75,7 @@ impl Host {
             events,
             blocks: Mutex::new(HashMap::new()),
             held: Arc::default(),
+            sessions: Mutex::default(),
             next_sub: AtomicU64::new(1),
         }
     }
@@ -147,6 +155,7 @@ impl Host {
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id)
             .ok_or(HostError::NotFound(id))?;
+        let placement = self.sessions(|s| Ok(s.remove_block(id)))?;
         if hold.is_zero() {
             handle.send(BlockCmd::Close);
             return Ok(());
@@ -162,6 +171,7 @@ impl Host {
             held.push(Held {
                 handle,
                 until: Instant::now() + hold,
+                placement,
             });
         }
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
@@ -185,11 +195,17 @@ impl Host {
         if blocks.len() >= self.config.max_blocks as usize {
             return Err(HostError::LimitReached(self.config.max_blocks));
         }
-        let Held { handle, .. } = held.pop().ok_or(HostError::NothingToReopen)?;
+        let Held {
+            handle, placement, ..
+        } = held.pop().ok_or(HostError::NothingToReopen)?;
         let info = handle.info();
         blocks.insert(info.id, handle);
         drop(blocks);
+        drop(held);
         self.events.emit(EventKind::BlockCreated { block: info.id });
+        if let Some(placement) = placement {
+            self.sessions(|s| Ok(s.restore(info.id, &placement)))?;
+        }
         Ok(info)
     }
 
@@ -218,6 +234,93 @@ impl Host {
 }
 
 /// Closes held blocks whose hold ended.
+impl Host {
+    /// Runs `f` on the sessions, then sends the events for what it changed.
+    pub fn sessions<T>(
+        &self,
+        f: impl FnOnce(&mut Sessions) -> Result<T, LayoutError>,
+    ) -> Result<T, HostError> {
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let result = f(&mut sessions);
+        let changes = sessions.take_changes();
+        drop(sessions);
+        for change in changes {
+            self.events.emit(match change {
+                Change::Created(session) => EventKind::SessionCreated { session },
+                Change::Destroyed(session) => EventKind::SessionDestroyed { session },
+                Change::View(session, revision) => {
+                    EventKind::SessionViewChanged { session, revision }
+                }
+            });
+        }
+        Ok(result?)
+    }
+
+    /// Starts every block of `input`, or none: a failure closes those already started.
+    pub fn spawn_layout(&self, input: &LayoutInput, size: GridSize) -> Result<Node, HostError> {
+        check_layout(input)?;
+        let mut started = Vec::new();
+        match self.build(input, size, &mut started) {
+            Ok(node) => Ok(node),
+            Err(e) => {
+                self.close_blocks(&started);
+                Err(e)
+            }
+        }
+    }
+
+    fn build(
+        &self,
+        input: &LayoutInput,
+        size: GridSize,
+        started: &mut Vec<BlockId>,
+    ) -> Result<Node, HostError> {
+        match input {
+            LayoutInput::Block(spec) => {
+                let info = self.create(BlockCreate {
+                    command: spec.command.clone(),
+                    cwd: spec.cwd.clone(),
+                    env: spec.env.clone(),
+                    cols: size.cols,
+                    rows: size.rows,
+                })?;
+                started.push(info.id);
+                if let Some(name) = &spec.name {
+                    let name: String = name.chars().filter(|c| !c.is_control()).take(100).collect();
+                    if let Ok(h) = self.get(info.id) {
+                        h.send(BlockCmd::Rename(name));
+                    }
+                }
+                Ok(Node::Leaf(info.id))
+            }
+            LayoutInput::Split(split) => {
+                let ratio = layout::check_ratio(split.ratio)?;
+                let before = self.build(&split.before, size, started)?;
+                let after = self.build(&split.after, size, started)?;
+                Ok(Node::split(split.direction, ratio, before, after))
+            }
+        }
+    }
+
+    /// Closes blocks now, ignoring those already gone.
+    pub fn close_blocks(&self, blocks: &[BlockId]) {
+        for block in blocks {
+            let _ = self.close(*block, Duration::ZERO);
+        }
+    }
+}
+
+/// The number of blocks in `input`, after checking its ratios.
+pub fn check_layout(input: &LayoutInput) -> Result<usize, LayoutError> {
+    match input {
+        LayoutInput::Block(_) => Ok(1),
+        LayoutInput::Split(split) => {
+            layout::check_ratio(split.ratio)?;
+            Ok(check_layout(&split.before)? + check_layout(&split.after)?)
+        }
+    }
+}
+
 fn expire(held: &mut Vec<Held>) {
     let now = Instant::now();
     held.retain(|h| {

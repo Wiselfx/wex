@@ -100,9 +100,71 @@ directory (OSC 7). Regular files up to 1 GiB. The result describes the resolved 
 `bad_request` for a directory or a file over the limit; `limit_reached` past 32 waiting
 tickets. Any file the server user can read is served: clients can already run commands.
 
+Sessions. A session holds windows in order, one active. A window holds a layout: a binary
+tree whose leaves are blocks and whose inner nodes are splits. A split has an `id`
+(`split:…`), a `direction` (`horizontal`: `before` left, `after` right; `vertical`:
+`before` above, `after` below) and a `ratio` (the `before` part's share, above 0 and below
+1). Each window has a focused block and at most one zoomed block, which fills the window
+while the layout stays as it is underneath. A block is in at most one window of all
+sessions. Blocks made with `block.create`, and blocks taken out with `detach_block`, are in
+no window (detached) and keep running.
+
+| Method | Params | Result |
+|---|---|---|
+| `session.list` | none | `sessions: [{id, label, revision, windows, blocks}]` |
+| `session.create` | `label?`, `layout?`, `size?{cols, rows}` | `SessionView` |
+| `session.view` | `session` | `SessionView` |
+| `session.destroy` | `session` | `{}`; closes its blocks |
+| `session.set_label` | `session`, `label` (empty: the picked label) | `{}` |
+| `session.new_window` | `session`, `layout`, `label?`, `focus?` (default true), `size?` | `window`, `blocks[]` |
+| `session.new_split` | `session`, `anchor?` (block or split ID) or `window?`, `direction`, `side?` (`before`, `after`; default `after`), `ratio?`, `layout`, `focus?` (default false), `size?` | `window`, `blocks[]` |
+| `session.close_window` | `session`, `window?` | `{}`; closes its blocks |
+| `session.set_window_label` | `session`, `window`, `label` | `{}` |
+| `session.move_window` | `session`, `window`, `before_window?` (absent: last) | `{}` |
+| `session.focus_window` | `session`, `window` | `{}` |
+| `session.focus_block` | `session`, `block` | `{}`; activates its window |
+| `session.focus_direction` | `session`, `direction` (`left`, `right`, `up`, `down`), `wrap?` | `{}` |
+| `session.focus_next_pane`, `focus_previous_pane` | `session`, `wrap?` | `{}`; layout order |
+| `session.focus_next_window`, `focus_previous_window` | `session`, `wrap?` | `{}` |
+| `session.zoom_block` | `session`, `block?` or `window?`, `zoom?` (absent: switch) | `{}` |
+| `session.resize_pane` | `session`, `direction`, `before_block`, `after_block`, `ratio` | `{}` |
+| `session.swap_blocks` | `session`, `block`, `other_block` | `{}` |
+| `session.move_block` | `session`, `block`, `anchor` (a block), `direction?` (default `horizontal`), `side?`, `ratio?` | `{}` |
+| `session.detach_block` | `session`, `block` | `{}` |
+
+`layout` describes new blocks: `{"block": {command?, cwd?, env?, name?}}` or `{"split":
+{direction, ratio?, before, after}}`, nested; 16 blocks per window at most. Every block of a
+layout starts, or none does. `size` applies to each new block until a client resizes it
+(default 80×24). Absent `anchor` and `window`: the active window's focused block.
+`new_split` divides the anchor's space; a split anchor puts the new part beside everything
+under that split. Without `window`, focus and zoom calls act on the active window.
+
+`SessionView`: `id`, `label`, `revision`, `active_window?`, `windows: [{id, label,
+is_active, focused_block, zoomed_block?, layout}]`. A layout node is `{rect, block}` or
+`{rect, split: {id, direction, ratio, before, after}}`; `rect {x, y, width, height}` is in
+fractions of the window, from its top-left corner. `revision` rises with every change.
+
+Rules. A closed block leaves its layout: the other half of its split takes the split's
+place, and focus moves to it. A window whose last block leaves closes; the window after it
+(else before) becomes active. An undoable close remembers where the block was; undo puts it
+back beside the same neighbour, else in a new window of its session. Focusing another block
+ends the window's zoom. `focus_direction` picks the block nearest the edge, then one level
+with the focused block, then the nearest center. `resize_pane` sets the innermost split in
+`direction` with `before_block` on its before side and `after_block` on its after side.
+`swap_blocks` exchanges places, across windows too; focus follows a block that was focused
+in the active window. `move_block` takes a block from any window or from detached and puts
+it beside `anchor`. Limits: 32 sessions, 32 windows per session (`limit_reached`).
+
+Session events: `session.created {session}`, `session.destroyed {session}`,
+`session.view_changed {session, revision}`. Fetch `session.view` when `revision` is above
+the one held. Labels: the server picks two words (`amber-harbor`) for a session and
+`Window N` for a window; a label of 128 characters or fewer, without control characters,
+replaces it.
+
 Error codes: `bad_request`, `not_found`, `unsupported_revision`, `limit_reached`, `internal`.
 
-IDs are typed UUIDv7 strings: `block:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e2f`.
+IDs are typed UUIDv7 strings: `block:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e2f`; also
+`session:`, `window:` and `split:`.
 
 ## Data: `GET /api/data?ticket=…`, subprotocol `wex.data.v1`
 

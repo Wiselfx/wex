@@ -1,0 +1,48 @@
+{
+  "id": 33,
+  "result": {
+    "active_window": "window:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e32",
+    "id": "session:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e31",
+    "label": "api",
+    "revision": 7,
+    "windows": [
+      {
+        "focused_block": "block:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e30",
+        "id": "window:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e32",
+        "is_active": true,
+        "label": "Window 1",
+        "layout": {
+          "rect": {
+            "height": 1.0,
+            "width": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "split": {
+            "after": {
+              "block": "block:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e30",
+              "rect": {
+                "height": 0.5,
+                "width": 1.0,
+                "x": 0.0,
+                "y": 0.5
+              }
+            },
+            "before": {
+              "block": "block:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e2f",
+              "rect": {
+                "height": 0.5,
+                "width": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "direction": "vertical",
+            "id": "split:0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e33",
+            "ratio": 0.5
+          }
+        }
+      }
+    ]
+  }
+}

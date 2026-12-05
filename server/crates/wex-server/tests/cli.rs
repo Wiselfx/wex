@@ -144,3 +144,37 @@ fn blocks_know_their_server() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn sessions_split_and_zoom_blocks() {
+    let server = Server::start("sessions");
+    let session = stdout(&server.wex(&["session", "new", "--label", "api", "--name", "editor"]));
+    let session = session.trim();
+    assert!(session.starts_with("session:"), "{session:?}");
+    let ls = stdout(&server.wex(&["ls", "--json"]));
+    let blocks: serde_json::Value = serde_json::from_str(&ls).unwrap();
+    let editor = blocks[0]["id"].as_str().unwrap().to_owned();
+    let below = stdout(&server.wex(&["split", "-b", "editor", "-v", "--name", "tests"]));
+    let below = below.trim();
+    assert!(below.starts_with("block:"), "{below:?}");
+    stdout(&server.wex(&["zoom", "-b", "tests"]));
+    let tree = stdout(&server.wex(&["tree", "-s", "api"]));
+    assert!(tree.contains("api"), "{tree}");
+    assert!(tree.contains("- stacked 50%"), "{tree}");
+    assert!(tree.contains("Z "), "{tree}");
+    assert!(tree.contains("editor") && tree.contains("tests"), "{tree}");
+    let json = stdout(&server.wex(&["tree", "--json"]));
+    let view: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(view["windows"][0]["zoomed_block"], below);
+    assert_eq!(
+        view["windows"][0]["layout"]["split"]["before"]["block"],
+        editor.as_str()
+    );
+    stdout(&server.wex(&["window", "--label", "logs"]));
+    let ls = stdout(&server.wex(&["session", "ls"]));
+    assert!(ls.contains("api  2 windows  3 blocks"), "{ls}");
+    // Short IDs are the UUID's end.
+    let short = &session[session.len() - 8..];
+    stdout(&server.wex(&["session", "rm", short]));
+    assert_eq!(stdout(&server.wex(&["ls"])), "");
+}

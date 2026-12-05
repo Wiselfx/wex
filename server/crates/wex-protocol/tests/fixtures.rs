@@ -11,7 +11,7 @@ use wex_protocol::{
     API_REVISION, SNAPSHOT_FORMAT,
     control::*,
     data::{ClientFrame, Compression, ServerFrame},
-    ids::BlockId,
+    ids::{BlockId, SessionId, SplitId, WindowId},
 };
 
 fn dir() -> PathBuf {
@@ -20,6 +20,22 @@ fn dir() -> PathBuf {
 
 fn block() -> BlockId {
     BlockId::from_uuid(Uuid::parse_str("0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e2f").unwrap())
+}
+
+fn block_b() -> BlockId {
+    BlockId::from_uuid(Uuid::parse_str("0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e30").unwrap())
+}
+
+fn session() -> SessionId {
+    SessionId::from_uuid(Uuid::parse_str("0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e31").unwrap())
+}
+
+fn window() -> WindowId {
+    WindowId::from_uuid(Uuid::parse_str("0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e32").unwrap())
+}
+
+fn split() -> SplitId {
+    SplitId::from_uuid(Uuid::parse_str("0193a5e2-7c4f-7d2a-9b1e-3f6a8c0d1e33").unwrap())
 }
 
 fn info() -> BlockInfo {
@@ -315,6 +331,133 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
                     text: "$ make test\nok\n$\n".into(),
                 },
             ))),
+        ),
+        (
+            "request-session-create",
+            v(&Request {
+                id: 30,
+                call: Call::SessionCreate(SessionCreate {
+                    label: Some("api".into()),
+                    layout: Some(LayoutInput::Split(Box::new(SplitInput {
+                        direction: SplitDirection::Horizontal,
+                        ratio: Some(0.6),
+                        before: LayoutInput::Block(BlockSpec {
+                            command: vec!["vim".into()],
+                            cwd: Some("~/src/api".into()),
+                            name: Some("editor".into()),
+                            ..BlockSpec::default()
+                        }),
+                        after: LayoutInput::Block(BlockSpec::default()),
+                    }))),
+                    size: Some(GridSize {
+                        cols: 120,
+                        rows: 40,
+                    }),
+                }),
+            }),
+        ),
+        (
+            "request-session-new-split",
+            v(&Request {
+                id: 31,
+                call: Call::SessionNewSplit(NewSplit {
+                    session: session(),
+                    anchor: Some(block().to_string()),
+                    window: None,
+                    direction: SplitDirection::Vertical,
+                    side: Side::After,
+                    ratio: None,
+                    layout: LayoutInput::Block(BlockSpec::default()),
+                    focus: true,
+                    size: None,
+                }),
+            }),
+        ),
+        (
+            "response-session-new-split",
+            v(&ServerMessage::Response(Response::ok(
+                31,
+                &NewBlocksResult {
+                    window: window(),
+                    blocks: vec![block_b()],
+                },
+            ))),
+        ),
+        (
+            "request-session-focus-direction",
+            v(&Request {
+                id: 32,
+                call: Call::SessionFocusDirection(FocusDirectionParams {
+                    session: session(),
+                    direction: FocusDirection::Left,
+                    wrap: true,
+                }),
+            }),
+        ),
+        (
+            "response-session-view",
+            v(&ServerMessage::Response(Response::ok(
+                33,
+                &SessionView {
+                    id: session(),
+                    label: "api".into(),
+                    revision: 7,
+                    active_window: Some(window()),
+                    windows: vec![WindowView {
+                        id: window(),
+                        label: "Window 1".into(),
+                        is_active: true,
+                        focused_block: block_b(),
+                        zoomed_block: None,
+                        layout: LayoutNode {
+                            rect: Rect::FULL,
+                            block: None,
+                            split: Some(Box::new(LayoutSplit {
+                                id: split(),
+                                direction: SplitDirection::Vertical,
+                                ratio: 0.5,
+                                before: LayoutNode {
+                                    rect: Rect {
+                                        x: 0.0,
+                                        y: 0.0,
+                                        width: 1.0,
+                                        height: 0.5,
+                                    },
+                                    block: Some(block()),
+                                    split: None,
+                                },
+                                after: LayoutNode {
+                                    rect: Rect {
+                                        x: 0.0,
+                                        y: 0.5,
+                                        width: 1.0,
+                                        height: 0.5,
+                                    },
+                                    block: Some(block_b()),
+                                    split: None,
+                                },
+                            })),
+                        },
+                    }],
+                },
+            ))),
+        ),
+        (
+            "event-session-created",
+            v(&ServerMessage::Event(Event {
+                seq: 40,
+                kind: EventKind::SessionCreated { session: session() },
+            })),
+        ),
+        (
+            "event-session-view-changed",
+            v(&ServerMessage::Event(Event {
+                seq: 41,
+                kind: EventKind::SessionViewChanged {
+                    session: session(),
+                    revision: 7,
+                },
+            })),
         ),
         (
             "event-block-updated",

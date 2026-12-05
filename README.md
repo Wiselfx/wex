@@ -61,9 +61,10 @@ Without Go: `cargo build -p wex-server --no-default-features` builds a server wi
 ### `wex` command
 
 `target/release/wex` drives the running server over its Unix socket (`$WEX_SOCKET`, set
-in every block, else the default socket). `-b BLOCK` takes a full ID, the start of one
-(4 characters or more), or a name; inside a block it defaults to that block
-(`$WEX_BLOCK`).
+in every block, else the default socket). `-b BLOCK` takes a full ID, its start or the
+last characters of its UUID (4 or more; `wex ls` shows the last 8), or a name; inside a
+block it defaults to that block (`$WEX_BLOCK`). `-s SESSION` takes an ID the same way or a
+label; it defaults to the session showing the current block, else the only session.
 
 | Command | Effect |
 |---|---|
@@ -77,6 +78,13 @@ in every block, else the default socket). `-b BLOCK` takes a full ID, the start 
 | `wex rename [-b BLOCK] NAME` | Names the block. |
 | `wex notify TITLE [BODY]` | Notification on devices following the block (OSC 777 to the terminal). |
 | `wex events` | Server events as JSON lines. |
+| `wex session ls` | Sessions: ID, label, windows, blocks. |
+| `wex session new [--label L] [--name N] [--cwd DIR] [-- COMMAND...]` | Starts a session with one window and block. Prints its ID. |
+| `wex session rm SESSION`, `wex session rename SESSION LABEL` | Ends a session and its blocks; labels it. |
+| `wex split [-b BLOCK] [-v] [--before] [--size F] [--focus] [--name N] [-- COMMAND...]` | Starts a block beside BLOCK: right of it, `-v` below, `--before` left or above. `--size`: its share (default 0.5). |
+| `wex window [-s SESSION] [--label L] [--background] [-- COMMAND...]` | Opens a window with a new block. |
+| `wex zoom [-b BLOCK]` | Fills the window with the block, or ends the zoom. |
+| `wex tree [-s SESSION] [--json]` | Windows and layouts: `*` focused, `Z` zoomed. |
 
 ## Tailnet
 

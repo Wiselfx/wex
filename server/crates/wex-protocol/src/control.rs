@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::BlockId;
+use crate::ids::{BlockId, SessionId};
+pub use crate::session::*;
 
 /// A request from the client. `id` is chosen by the client and echoed in the response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +62,59 @@ pub enum Call {
     /// Asks clients showing this server to show the block (`block.focus` event).
     #[serde(rename = "block.focus")]
     BlockFocus(BlockRef),
+    /// Sessions in creation order.
+    #[serde(rename = "session.list")]
+    SessionList,
+    /// A new session, optionally with its first window; returns its [`SessionView`].
+    #[serde(rename = "session.create")]
+    SessionCreate(SessionCreate),
+    /// Closes the session's windows and their blocks.
+    #[serde(rename = "session.destroy")]
+    SessionDestroy(SessionRef),
+    /// The session's windows and layouts.
+    #[serde(rename = "session.view")]
+    SessionView(SessionRef),
+    #[serde(rename = "session.set_label")]
+    SessionSetLabel(SessionSetLabel),
+    /// A window with new blocks; returns [`NewBlocksResult`].
+    #[serde(rename = "session.new_window")]
+    SessionNewWindow(NewWindow),
+    /// New blocks beside a block or split; returns [`NewBlocksResult`].
+    #[serde(rename = "session.new_split")]
+    SessionNewSplit(NewSplit),
+    /// Closes the window and its blocks.
+    #[serde(rename = "session.close_window")]
+    SessionCloseWindow(WindowRef),
+    #[serde(rename = "session.set_window_label")]
+    SessionSetWindowLabel(WindowSetLabel),
+    #[serde(rename = "session.move_window")]
+    SessionMoveWindow(MoveWindow),
+    #[serde(rename = "session.focus_window")]
+    SessionFocusWindow(WindowRef),
+    #[serde(rename = "session.focus_block")]
+    SessionFocusBlock(SessionBlockRef),
+    #[serde(rename = "session.focus_direction")]
+    SessionFocusDirection(FocusDirectionParams),
+    #[serde(rename = "session.focus_next_pane")]
+    SessionFocusNextPane(FocusStep),
+    #[serde(rename = "session.focus_previous_pane")]
+    SessionFocusPreviousPane(FocusStep),
+    #[serde(rename = "session.focus_next_window")]
+    SessionFocusNextWindow(FocusStep),
+    #[serde(rename = "session.focus_previous_window")]
+    SessionFocusPreviousWindow(FocusStep),
+    #[serde(rename = "session.zoom_block")]
+    SessionZoomBlock(ZoomBlock),
+    #[serde(rename = "session.resize_pane")]
+    SessionResizePane(ResizePane),
+    #[serde(rename = "session.swap_blocks")]
+    SessionSwapBlocks(SwapBlocks),
+    /// Places a block beside another, from any window or detached.
+    #[serde(rename = "session.move_block")]
+    SessionMoveBlock(MoveBlock),
+    /// Takes a block out of its window; it keeps running.
+    #[serde(rename = "session.detach_block")]
+    SessionDetachBlock(SessionBlockRef),
 }
 
 impl Call {
@@ -79,6 +133,28 @@ impl Call {
             Call::BlockWrite(_) => "block.write",
             Call::BlockCapture(_) => "block.capture",
             Call::BlockFocus(_) => "block.focus",
+            Call::SessionList => "session.list",
+            Call::SessionCreate(_) => "session.create",
+            Call::SessionDestroy(_) => "session.destroy",
+            Call::SessionView(_) => "session.view",
+            Call::SessionSetLabel(_) => "session.set_label",
+            Call::SessionNewWindow(_) => "session.new_window",
+            Call::SessionNewSplit(_) => "session.new_split",
+            Call::SessionCloseWindow(_) => "session.close_window",
+            Call::SessionSetWindowLabel(_) => "session.set_window_label",
+            Call::SessionMoveWindow(_) => "session.move_window",
+            Call::SessionFocusWindow(_) => "session.focus_window",
+            Call::SessionFocusBlock(_) => "session.focus_block",
+            Call::SessionFocusDirection(_) => "session.focus_direction",
+            Call::SessionFocusNextPane(_) => "session.focus_next_pane",
+            Call::SessionFocusPreviousPane(_) => "session.focus_previous_pane",
+            Call::SessionFocusNextWindow(_) => "session.focus_next_window",
+            Call::SessionFocusPreviousWindow(_) => "session.focus_previous_window",
+            Call::SessionZoomBlock(_) => "session.zoom_block",
+            Call::SessionResizePane(_) => "session.resize_pane",
+            Call::SessionSwapBlocks(_) => "session.swap_blocks",
+            Call::SessionMoveBlock(_) => "session.move_block",
+            Call::SessionDetachBlock(_) => "session.detach_block",
         }
     }
 }
@@ -428,6 +504,15 @@ pub enum EventKind {
     /// Someone asked for the block to be shown (`block.focus`).
     #[serde(rename = "block.focus")]
     BlockFocus { block: BlockId },
+    #[serde(rename = "session.created")]
+    SessionCreated { session: SessionId },
+    /// The last event about the session; its blocks closed with it.
+    #[serde(rename = "session.destroyed")]
+    SessionDestroyed { session: SessionId },
+    /// The session's view changed; fetch it with `session.view` when `revision` is above
+    /// the one held.
+    #[serde(rename = "session.view_changed")]
+    SessionViewChanged { session: SessionId, revision: u64 },
 }
 
 /// Anything the server sends on the control socket.

@@ -801,3 +801,171 @@ async fn flood_streams_exactly_and_slow_clients_resync() {
     .await;
     assert_eq!(late.mirror.offset(), fast.mirror.offset());
 }
+
+/// Blocks of a layout node, in layout order.
+fn layout_blocks(node: &Value, out: &mut Vec<String>) {
+    if let Some(b) = node["block"].as_str() {
+        out.push(b.to_owned());
+    } else {
+        layout_blocks(&node["split"]["before"], out);
+        layout_blocks(&node["split"]["after"], out);
+    }
+}
+
+fn window_blocks(view: &Value, index: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    layout_blocks(&view["windows"][index]["layout"], &mut out);
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_arrange_blocks_in_windows() {
+    let (addr, app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let view = c
+        .call(
+            "session.create",
+            json!({
+                "label": "api",
+                "layout": {"split": {
+                    "direction": "horizontal",
+                    "ratio": 0.6,
+                    "before": {"block": {"name": "editor"}},
+                    "after": {"block": {}},
+                }},
+                "size": {"cols": 100, "rows": 30},
+            }),
+        )
+        .await
+        .unwrap();
+    let session = view["id"].as_str().unwrap().to_owned();
+    assert_eq!(view["label"], "api");
+    assert!(c.wait_event("session.created").await["data"]["session"] == session.as_str());
+    let [left, right]: [String; 2] = window_blocks(&view, 0).try_into().unwrap();
+    assert_eq!(view["windows"][0]["focused_block"], left.as_str());
+    assert_eq!(view["windows"][0]["layout"]["split"]["ratio"], 0.6);
+    assert_eq!(
+        view["windows"][0]["layout"]["split"]["after"]["rect"]["x"],
+        0.6
+    );
+    assert_eq!(app.host.list().len(), 2);
+
+    // A split below the right block takes focus.
+    let made = c
+        .call(
+            "session.new_split",
+            json!({
+                "session": session, "anchor": right, "direction": "vertical",
+                "layout": {"block": {}}, "focus": true,
+            }),
+        )
+        .await
+        .unwrap();
+    let below = made["blocks"][0].as_str().unwrap().to_owned();
+    let view = c
+        .call("session.view", json!({"session": session}))
+        .await
+        .unwrap();
+    assert_eq!(
+        window_blocks(&view, 0),
+        vec![left.clone(), right.clone(), below.clone()]
+    );
+    assert_eq!(view["windows"][0]["focused_block"], below.as_str());
+    let revision = view["revision"].as_u64().unwrap();
+
+    c.call(
+        "session.focus_direction",
+        json!({"session": session, "direction": "left"}),
+    )
+    .await
+    .unwrap();
+    // Events for earlier changes may come first.
+    while c.wait_event("session.view_changed").await["data"]["revision"]
+        .as_u64()
+        .unwrap()
+        <= revision
+    {}
+    let view = c
+        .call("session.view", json!({"session": session}))
+        .await
+        .unwrap();
+    assert_eq!(view["windows"][0]["focused_block"], left.as_str());
+
+    // A closed block leaves its layout; undo puts it back where it was.
+    c.call(
+        "block.close",
+        json!({"block": right, "undoable_for_secs": 60}),
+    )
+    .await
+    .unwrap();
+    let view = c
+        .call("session.view", json!({"session": session}))
+        .await
+        .unwrap();
+    assert_eq!(window_blocks(&view, 0), vec![left.clone(), below.clone()]);
+    c.call("block.undo_close", json!(null)).await.unwrap();
+    let view = c
+        .call("session.view", json!({"session": session}))
+        .await
+        .unwrap();
+    assert_eq!(
+        window_blocks(&view, 0),
+        vec![left.clone(), right.clone(), below.clone()]
+    );
+
+    // Bad layouts start nothing.
+    let err = c
+        .call(
+            "session.new_window",
+            json!({"session": session, "layout": {"split": {
+                "direction": "vertical", "ratio": 2.0,
+                "before": {"block": {}}, "after": {"block": {}},
+            }}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], "bad_request");
+    let err = c
+        .call(
+            "session.new_window",
+            json!({"session": session, "layout": {"split": {
+                "direction": "vertical",
+                "before": {"block": {}}, "after": {"block": {"cwd": "/no/such/dir"}},
+            }}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], "bad_request");
+    assert_eq!(app.host.list().len(), 3);
+
+    // A second window; closing it closes its block.
+    let made = c
+        .call(
+            "session.new_window",
+            json!({"session": session, "label": "logs", "layout": {"block": {}}}),
+        )
+        .await
+        .unwrap();
+    let list = c.call("session.list", json!(null)).await.unwrap();
+    assert_eq!(list["sessions"][0]["windows"], 2);
+    assert_eq!(list["sessions"][0]["blocks"], 4);
+    c.call(
+        "session.close_window",
+        json!({"session": session, "window": made["window"]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(app.host.list().len(), 3);
+
+    c.call("session.destroy", json!({"session": session}))
+        .await
+        .unwrap();
+    c.wait_event("session.destroyed").await;
+    assert!(app.host.list().is_empty());
+    let err = c
+        .call("session.view", json!({"session": session}))
+        .await
+        .unwrap_err();
+    assert_eq!(err["code"], "not_found");
+}

@@ -14,7 +14,8 @@ use wex_protocol::{
     control::{
         BlockInfo, BlockListResult, Call, Event, Hello, Outcome, Request, ServerMessage, Software,
     },
-    ids::BlockId,
+    ids::{BlockId, SessionId},
+    session::{SessionListResult, SessionRef, SessionSummary, SessionView},
 };
 
 /// `$WEX_SOCKET` (set in blocks), else `$XDG_STATE_HOME/wex/server.sock`.
@@ -114,6 +115,38 @@ impl Client {
         resolve(&blocks, name)
     }
 
+    pub async fn sessions(&mut self) -> anyhow::Result<Vec<SessionSummary>> {
+        let list: SessionListResult = serde_json::from_value(self.call(Call::SessionList).await?)?;
+        Ok(list.sessions)
+    }
+
+    pub async fn view(&mut self, session: SessionId) -> anyhow::Result<SessionView> {
+        Ok(serde_json::from_value(
+            self.call(Call::SessionView(SessionRef { session })).await?,
+        )?)
+    }
+
+    /// The session `name` names: a full ID, a label (case ignored), or the start of an ID.
+    pub async fn resolve_session(&mut self, name: &str) -> anyhow::Result<SessionSummary> {
+        let sessions = self.sessions().await?;
+        resolve_session(&sessions, name)
+    }
+
+    /// The session with a window showing `block`.
+    pub async fn session_of(&mut self, block: BlockId) -> anyhow::Result<Option<SessionView>> {
+        for summary in self.sessions().await? {
+            let view = self.view(summary.id).await?;
+            let mut blocks = Vec::new();
+            for w in &view.windows {
+                layout_blocks(&w.layout, &mut blocks);
+            }
+            if blocks.contains(&block) {
+                return Ok(Some(view));
+            }
+        }
+        Ok(None)
+    }
+
     async fn receive(&mut self) -> anyhow::Result<ServerMessage> {
         loop {
             match self.ws.next().await {
@@ -126,8 +159,8 @@ impl Client {
     }
 }
 
-/// Matches in order: full ID, name (case ignored), the start of an ID (4 or more
-/// characters, with or without `block:`).
+/// Matches in order: full ID, name (case ignored), the start of an ID or the end of its
+/// UUID (4 or more characters; the start with or without `block:`).
 pub fn resolve(blocks: &[BlockInfo], name: &str) -> anyhow::Result<BlockInfo> {
     if let Ok(id) = name.parse::<BlockId>()
         && let Some(b) = blocks.iter().find(|b| b.id == id)
@@ -145,7 +178,7 @@ pub fn resolve(blocks: &[BlockInfo], name: &str) -> anyhow::Result<BlockInfo> {
                 let id = b.id.to_string();
                 let uuid = id.split_once(':').map_or(id.as_str(), |(_, u)| u);
                 let name = name.to_ascii_lowercase();
-                id.starts_with(&name) || uuid.starts_with(&name)
+                id.starts_with(&name) || uuid.starts_with(&name) || uuid.ends_with(&name)
             })
             .collect()
     } else {
@@ -158,9 +191,61 @@ pub fn resolve(blocks: &[BlockInfo], name: &str) -> anyhow::Result<BlockInfo> {
     }
 }
 
-/// The first 8 characters of the ID's UUID, as `wex ls` shows it.
-pub fn short_id(id: &BlockId) -> String {
-    let id = id.to_string();
-    let uuid = id.split_once(':').map_or(id.as_str(), |(_, u)| u);
-    uuid.chars().take(8).collect()
+/// Matches in order: full ID, label (case ignored), the start of an ID or the end of its
+/// UUID (4 or more characters; the start with or without `session:`).
+pub fn resolve_session(sessions: &[SessionSummary], name: &str) -> anyhow::Result<SessionSummary> {
+    if let Ok(id) = name.parse::<SessionId>()
+        && let Some(s) = sessions.iter().find(|s| s.id == id)
+    {
+        return Ok(s.clone());
+    }
+    let labelled: Vec<_> = sessions
+        .iter()
+        .filter(|s| s.label.eq_ignore_ascii_case(name))
+        .collect();
+    let candidates = if labelled.is_empty() && name.len() >= 4 {
+        let name = name.to_ascii_lowercase();
+        sessions
+            .iter()
+            .filter(|s| {
+                let id = s.id.to_string();
+                let uuid = uuid_of(&id);
+                id.starts_with(&name) || uuid.starts_with(&name) || uuid.ends_with(&name)
+            })
+            .collect()
+    } else {
+        labelled
+    };
+    match candidates.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => bail!("no session {name:?}"),
+        _ => bail!("{name:?} names {} sessions", candidates.len()),
+    }
+}
+
+/// Blocks of a layout, in layout order.
+pub fn layout_blocks(node: &wex_protocol::session::LayoutNode, out: &mut Vec<BlockId>) {
+    if let Some(b) = node.block {
+        out.push(b);
+    }
+    if let Some(s) = &node.split {
+        layout_blocks(&s.before, out);
+        layout_blocks(&s.after, out);
+    }
+}
+
+fn uuid_of(id: &str) -> &str {
+    id.split_once(':').map_or(id, |(_, u)| u)
+}
+
+/// The last 8 characters: UUIDv7 IDs start with the time, so IDs made close together share
+/// their first characters, but not their last.
+fn short_of(id: &str) -> String {
+    let uuid = uuid_of(id);
+    uuid[uuid.len().saturating_sub(8)..].to_owned()
+}
+
+/// The last 8 characters of an ID's UUID, as `wex ls` shows it.
+pub fn short_id(id: &impl ToString) -> String {
+    short_of(&id.to_string())
 }
