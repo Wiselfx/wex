@@ -329,7 +329,9 @@ async fn shell_session_round_trip() {
     .await;
     d.send(ClientFrame::Input(b"stty size\r".to_vec())).await;
     d.until("new size and prompt", Duration::from_secs(10), |m| {
-        m.plain_text().unwrap().ends_with("30 100\n#")
+        // The prompt is `#` as root and `$` otherwise (CI runs unprivileged).
+        let t = m.plain_text().unwrap();
+        t.ends_with("30 100\n#") || t.ends_with("30 100\n$")
     })
     .await;
     let t = d.mirror.terminal().unwrap();
