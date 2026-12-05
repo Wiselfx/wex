@@ -1,9 +1,10 @@
 import SwiftUI
 import WexProtocol
 
-/// One block in a server's list: program mark, name, activity, directory.
+/// One block in a server's list: program mark, name, activity, directory, listening ports.
 struct BlockRow: View {
     let block: BlockInfo
+    var forwarded: Set<UInt16> = []
 
     var body: some View {
         HStack(spacing: 12) {
@@ -34,6 +35,14 @@ struct BlockRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if !block.ports.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(block.ports.prefix(4), id: \.self) { port in
+                            PortLabel(port: port, isForwarded: forwarded.contains(port))
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                }
                 if let progress = block.activity.progress {
                     ProgressView(value: Double(progress), total: 100)
                         .tint(block.activity.failed ? .red : .accentColor)

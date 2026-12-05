@@ -155,6 +155,11 @@ struct TerminalScreen: View {
                 showsSettings = true
             },
         ]
+        for port in block.ports {
+            list.append(PaletteCommand(id: "port.\(port)", title: String(localized: "Open Port \(String(port))"), symbol: "globe", keywords: ["localhost", "browser", "forward", "server", "web"]) {
+                session?.onOpenPort?(port)
+            })
+        }
         if server.canUndoClose {
             list.insert(
                 PaletteCommand(id: "terminal.reopen", title: String(localized: "Reopen Closed Terminal"), symbol: "arrow.uturn.backward", shortcut: "⌘⇧T", keywords: ["undo", "restore", "closed"]) {

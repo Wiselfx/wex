@@ -24,6 +24,10 @@ public struct ServerEndpoint: Hashable, Sendable {
         webSocketURL(path: attach.path, query: [URLQueryItem(name: "ticket", value: attach.ticket)])
     }
 
+    func tunnelURL(port: UInt16) -> URL? {
+        webSocketURL(path: Wire.tunnelPath, query: [URLQueryItem(name: "port", value: String(port))])
+    }
+
     private func webSocketURL(path: String, query: [URLQueryItem] = []) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         switch components.scheme?.lowercased() {

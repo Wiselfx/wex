@@ -191,6 +191,10 @@ pub struct BlockInfo {
     pub process: String,
     #[serde(default, skip_serializing_if = "Activity::is_empty")]
     pub activity: Activity,
+    /// TCP ports the block's programs listen on, ascending; reach them with
+    /// `GET /api/tunnel?port=N`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
     pub cols: u16,
     pub rows: u16,
     pub state: BlockState,

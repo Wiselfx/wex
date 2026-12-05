@@ -39,6 +39,7 @@ fn info() -> BlockInfo {
             busy: false,
             failed: false,
         },
+        ports: vec![5173, 8080],
         cols: 120,
         rows: 40,
         state: BlockState::Exited,

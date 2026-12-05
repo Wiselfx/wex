@@ -51,6 +51,8 @@ final class TerminalSession {
     @ObservationIgnored var forgetTyped: (() -> Void)?
     /// The keyboard was shown and not hidden on purpose since; Keep Keyboard Open restores it.
     var wantsKeyboard = false
+    /// Forward a port and show it (set by the page).
+    @ObservationIgnored var onOpenPort: ((UInt16) -> Void)?
     /// ⌘⇧T: reopen the terminal closed last (set by the screen).
     @ObservationIgnored var onReopenClosed: (() -> Void)?
     /// The command palette was asked for (set by the screen).

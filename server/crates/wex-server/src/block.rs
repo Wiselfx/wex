@@ -44,6 +44,8 @@ const TICK: Duration = Duration::from_millis(50);
 const READ_BUF: usize = 64 * 1024;
 /// How often the foreground process is looked up.
 const PROCESS_POLL: Duration = Duration::from_millis(500);
+/// How often listening ports are looked up.
+const PORT_POLL: Duration = Duration::from_secs(2);
 /// Bell events per block are at most this frequent.
 const BELL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -163,6 +165,7 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
     let mut reader = pair.master.try_clone_reader()?;
     let mut writer = pair.master.take_writer()?;
     let killer = child.clone_killer();
+    let session = child.process_id();
 
     let info = Arc::new(Mutex::new(BlockInfo {
         id: spec.id,
@@ -172,6 +175,7 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
         pwd: spec.cwd.clone().unwrap_or_default(),
         process: String::new(),
         activity: Default::default(),
+        ports: vec![],
         cols: spec.engine.cols,
         rows: spec.engine.rows,
         state: BlockState::Running,
@@ -231,6 +235,7 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
         killer,
         info: info.clone(),
         events,
+        session,
     };
     thread::Builder::new()
         .name(name("blk"))
@@ -270,6 +275,7 @@ struct ActorParts {
     killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
     info: Arc<Mutex<BlockInfo>>,
     events: Arc<Events>,
+    session: Option<u32>,
 }
 
 impl ActorParts {
@@ -288,6 +294,8 @@ impl ActorParts {
             exited_reported: false,
             closing: false,
             process_checked: None,
+            session: self.session,
+            ports_checked: None,
             last_bell: None,
         }
     }
@@ -308,6 +316,9 @@ struct Actor {
     closing: bool,
     /// When the foreground process was last looked up; `None` forces a lookup.
     process_checked: Option<Instant>,
+    /// The shell's session ID (its PID): its programs' listening ports are the block's.
+    session: Option<u32>,
+    ports_checked: Option<Instant>,
     last_bell: Option<Instant>,
 }
 
@@ -334,6 +345,7 @@ impl Actor {
             self.maybe_report_exit();
             self.resume_overflowed();
             self.check_process();
+            self.check_ports();
             // Compress history while idle, in small steps.
             if idle && last_compress.elapsed() >= Duration::from_secs(1) {
                 let _ = self.engine.compress_step();
@@ -578,6 +590,28 @@ impl Actor {
         let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
         if info.process != name {
             info.process = name;
+            drop(info);
+            self.events.emit(EventKind::BlockUpdated { block: self.id });
+        }
+    }
+}
+
+impl Actor {
+    /// Looks up listening ports at most every [`PORT_POLL`] and reports a change.
+    fn check_ports(&mut self) {
+        let Some(session) = self.session else { return };
+        if self.ports_checked.is_some_and(|t| t.elapsed() < PORT_POLL) {
+            return;
+        }
+        self.ports_checked = Some(Instant::now());
+        let ports = if self.exit_code.is_some() {
+            vec![]
+        } else {
+            crate::ports::listening(session)
+        };
+        let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        if info.ports != ports {
+            info.ports = ports;
             drop(info);
             self.events.emit(EventKind::BlockUpdated { block: self.id });
         }

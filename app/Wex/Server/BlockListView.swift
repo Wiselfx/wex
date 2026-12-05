@@ -39,7 +39,7 @@ struct BlockListView: View {
                 Button {
                     openBlock = block
                 } label: {
-                    BlockRow(block: block)
+                    BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys))
                 }
                 .foregroundStyle(.primary)
                 .swipeActions {

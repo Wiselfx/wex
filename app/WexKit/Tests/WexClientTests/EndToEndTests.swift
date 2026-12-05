@@ -117,6 +117,21 @@ struct EndToEndTests {
         await control.close()
     }
 
+    @Test func tunnelsReachLoopbackPorts() async throws {
+        let server = try await TestServer()
+        // The server's own loopback TCP listener stands in for a program's port. Keep-alive:
+        // swift-corelibs-foundation drops data that arrives just before a close.
+        let port = try #require(server.endpoint.baseURL.port.flatMap { UInt16(exactly: $0) })
+        let tunnel = try TunnelSocket(endpoint: server.endpoint, port: port)
+        try await tunnel.send(Data("GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n".utf8))
+        var response = Data()
+        while !String(decoding: response, as: UTF8.self).contains("wex-server"), let bytes = try await tunnel.receive() {
+            response.append(bytes)
+        }
+        #expect(String(decoding: response, as: UTF8.self).hasPrefix("HTTP/1.1 200"))
+        tunnel.close()
+    }
+
     @Test func serverErrorsSurfaceAsTypedErrors() async throws {
         let server = try await TestServer()
         let control = try ControlClient(endpoint: server.endpoint)

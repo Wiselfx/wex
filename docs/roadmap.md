@@ -33,6 +33,8 @@ Phases. ✅ done, ⏳ open.
   Backspace), Keep Keyboard Open, hardware key repeat, key bar layout, characters and
   symbols, joystick timing. ✅ Undoable close (`block.undo_close`, Undo banner, ⌘⇧T).
   ✅ Appearance: color scheme, tint with theme, cursor blink speed, improved text contrast.
+  ✅ Ports: listening ports per block, TCP tunnels, forwarding to the device's loopback,
+  in-app browser.
 - **P4, multiplexer and durability.** Sessions, windows, panes. `wex-ptyd`: programs survive
   upgrades. Restore after reboot.
 - **P5, extras.** Program status badges, resume records, `wex` CLI, `wex img` (SVG), SSH

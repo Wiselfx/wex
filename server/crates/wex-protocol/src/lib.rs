@@ -26,3 +26,7 @@ pub const CONTROL_SUBPROTOCOL: &str = "wex.control.v1";
 pub const DATA_SUBPROTOCOL: &str = "wex.data.v1";
 pub const CONTROL_PATH: &str = "/api/control";
 pub const DATA_PATH: &str = "/api/data";
+/// `GET /api/tunnel?port=N`: a WebSocket carrying one TCP connection to the server's
+/// loopback port N, as binary frames both ways.
+pub const TUNNEL_PATH: &str = "/api/tunnel";
+pub const TUNNEL_SUBPROTOCOL: &str = "wex.tunnel.v1";

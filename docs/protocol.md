@@ -70,6 +70,15 @@ used ticket. The file is written beside `path` and renamed into place when compl
 The client types the paths (shell-quoted) into the terminal or adds them to its composer
 draft. At most 32 reservations wait at once (`limit_reached`).
 
+Ports. `BlockInfo.ports` lists the TCP ports in LISTEN state owned by processes in the
+block's session (its shell and what it started), looked up every 2 s (Linux; empty
+elsewhere); a change sends `block.updated`. `GET /api/tunnel?port=N` with subprotocol
+`wex.tunnel.v1` carries one TCP connection to the server's loopback port N (IPv4, then
+IPv6) as binary frames both ways. The connection is made before the upgrade: a closed port
+answers 502, port 0 answers 400. A close from the client shuts down the TCP write half; the
+TCP peer closing sends its last bytes, then a close. The app serves each forwarded port on
+the device's loopback (same number when free) and opens it in the in-app browser.
+
 Undoable close. With `undoable_for_secs` above zero (600 at most), `block.close` keeps the
 program running, unlisted, and sends `block.closed` at once; `block.get` and `block.attach`
 answer `not_found`. `block.undo_close` lists the most recently held block again (same ID,

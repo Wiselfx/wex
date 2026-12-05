@@ -8,4 +8,7 @@ public enum Wire {
     public static let dataSubprotocol = "wex.data.v1"
     public static let controlPath = "/api/control"
     public static let dataPath = "/api/data"
+    /// `GET tunnelPath?port=N`: one TCP connection to the server's loopback port N.
+    public static let tunnelPath = "/api/tunnel"
+    public static let tunnelSubprotocol = "wex.tunnel.v1"
 }

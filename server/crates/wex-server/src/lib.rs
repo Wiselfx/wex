@@ -8,6 +8,7 @@ pub mod config;
 pub mod download;
 pub mod events;
 pub mod host;
+pub mod ports;
 pub mod process;
 pub mod shell;
 #[cfg(feature = "tailnet")]
@@ -25,7 +26,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, put},
 };
-use wex_protocol::{API_REVISION, CONTROL_PATH, DATA_PATH, SNAPSHOT_FORMAT};
+use wex_protocol::{API_REVISION, CONTROL_PATH, DATA_PATH, SNAPSHOT_FORMAT, TUNNEL_PATH};
 
 pub use config::Config;
 
@@ -66,6 +67,7 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route(CONTROL_PATH, get(api::control::upgrade))
         .route(DATA_PATH, get(api::data::upgrade))
+        .route(TUNNEL_PATH, get(api::tunnel::upgrade))
         .route(UPLOAD_PATH, put(upload::put))
         .route(DOWNLOAD_PATH, get(download::get))
         .route("/api/health", get(health))

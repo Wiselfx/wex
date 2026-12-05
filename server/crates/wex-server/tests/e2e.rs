@@ -540,6 +540,120 @@ async fn shell_session_round_trip() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(target_os = "linux")]
+async fn blocks_report_ports_their_programs_listen_on() {
+    if std::process::Command::new("python3")
+        .arg("-V")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let (addr, _app) = start_server().await;
+    let mut c = Control::connect(addr).await;
+    c.hello().await;
+    let script = "import socket,time\ns=socket.socket()\ns.bind(('127.0.0.1',0))\ns.listen()\nprint('port',s.getsockname()[1],flush=True)\ntime.sleep(60)";
+    let info = c
+        .call(
+            "block.create",
+            json!({"cols": 80, "rows": 24, "command": ["python3", "-c", script]}),
+        )
+        .await
+        .unwrap();
+    let block = info["id"].as_str().unwrap().to_owned();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let got = c.call("block.get", json!({"block": block})).await.unwrap();
+        if let Some(ports) = got["ports"].as_array().filter(|p| !p.is_empty()) {
+            assert!(ports[0].as_u64().unwrap() > 0);
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "no ports in {got}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    c.call("block.close", json!({"block": block}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tunnels_carry_tcp_to_loopback_ports() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (addr, _app) = start_server().await;
+    // An upper-casing echo server.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 64];
+        loop {
+            let n = tcp.read(&mut buf).await.unwrap();
+            if n == 0 {
+                break;
+            }
+            tcp.write_all(&buf[..n].to_ascii_uppercase()).await.unwrap();
+        }
+    });
+    let mut tunnel = ws(
+        format!("ws://{addr}/api/tunnel?port={port}"),
+        wex_protocol::TUNNEL_SUBPROTOCOL,
+    )
+    .await;
+    tunnel
+        .send(Message::Binary(b"hello".to_vec().into()))
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(5), tunnel.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(reply.into_data().as_ref(), b"HELLO");
+    tunnel.send(Message::Close(None)).await.unwrap();
+
+    // A peer that answers and hangs up: every byte arrives before the close.
+    let mut own = ws(
+        format!("ws://{addr}/api/tunnel?port={}", addr.port()),
+        wex_protocol::TUNNEL_SUBPROTOCOL,
+    )
+    .await;
+    own.send(Message::Binary(
+        b"GET /api/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            .to_vec()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let mut response = Vec::new();
+    while let Ok(Some(Ok(message))) = tokio::time::timeout(Duration::from_secs(5), own.next()).await
+    {
+        match message {
+            Message::Binary(bytes) => response.extend_from_slice(&bytes),
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+    let text = String::from_utf8_lossy(&response);
+    assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+
+    // A closed port answers 502 before any upgrade.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead = closed.local_addr().unwrap().port();
+    drop(closed);
+    let mut req = format!("ws://{addr}/api/tunnel?port={dead}")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(wex_protocol::TUNNEL_SUBPROTOCOL),
+    );
+    match connect_async(req).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(resp)) => assert_eq!(resp.status(), 502),
+        other => panic!("expected 502, got {:?}", other.map(|(_, r)| r.status())),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn browser_requests_are_refused() {
     let (addr, _app) = start_server().await;
     let mut req = format!("ws://{addr}/api/control")

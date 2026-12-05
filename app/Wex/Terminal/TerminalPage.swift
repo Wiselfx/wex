@@ -10,6 +10,9 @@ struct TerminalPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(TerminalSettings.self) private var settings
     @State private var composerHeight: CGFloat = 0
+    /// A forwarded port open in the in-app browser.
+    @State private var page: ForwardedPage?
+    @State private var portError: String?
     @Environment(\.colorScheme) private var colorScheme
     private let block: BlockInfo
     private let server: ServerSession
@@ -78,6 +81,14 @@ struct TerminalPage: View {
                         Button("Find…", systemImage: "magnifyingglass") { session.perform?(.find) }
                     }
                     .menuActionDismissBehavior(.enabled)
+                    if !block.ports.isEmpty {
+                        Section("Ports") {
+                            ForEach(block.ports, id: \.self) { port in
+                                Button("Open Port \(String(port))", systemImage: "globe") { openPort(port) }
+                            }
+                        }
+                        .menuActionDismissBehavior(.enabled)
+                    }
                     Section {
                         Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
                         Button("Next Prompt", systemImage: "chevron.down") { session.perform?(.nextPrompt) }
@@ -103,6 +114,14 @@ struct TerminalPage: View {
         } message: {
             Text("The program reads pasted text as typing, so each of the \(lineCount) lines may run as a command.")
         }
+        .sheet(item: $page) { page in
+            SafariView(url: page.url)
+                .ignoresSafeArea()
+        }
+        .alert("Cannot Open Port", isPresented: hasPortError) {
+        } message: {
+            Text(portError ?? "")
+        }
         .alert("Download Failed", isPresented: hasDownloadError) {
         } message: {
             Text(session.downloadError ?? "")
@@ -111,6 +130,7 @@ struct TerminalPage: View {
         .onAppear {
             server.shownBlock = block.id
             session.onSwitchBlock = { [session] request in onSwitch(request, session.hasKeyboard?() ?? false) }
+            session.onOpenPort = { port in openPort(port) }
             onShown(session)
         }
         .task {
@@ -137,6 +157,21 @@ struct TerminalPage: View {
                 }
             }
         }
+    }
+
+    /// Forwards `port` to this device and shows it in the in-app browser.
+    private func openPort(_ port: UInt16) {
+        Task {
+            do {
+                page = ForwardedPage(port: port, url: try await server.forward(port))
+            } catch {
+                portError = error.localizedDescription
+            }
+        }
+    }
+
+    private var hasPortError: Binding<Bool> {
+        Binding { portError != nil } set: { if !$0 { portError = nil } }
     }
 
     private var hasUnsafePaste: Binding<Bool> {

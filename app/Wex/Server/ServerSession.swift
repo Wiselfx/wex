@@ -14,6 +14,9 @@ final class ServerSession {
     private(set) var blocks: [BlockInfo] = []
     /// The block whose terminal is on screen; it gets no notifications.
     var shownBlock: BlockID?
+    /// Server ports served on this device's loopback: server port to local port.
+    private(set) var forwardedPorts: [UInt16: UInt16] = [:]
+    @ObservationIgnored private var forwarders: [UInt16: PortForwarder] = [:]
     /// Blocks left with the keyboard up, for Keep Keyboard Open.
     var keyboardBlocks: Set<BlockID> = []
     private var control: ControlClient?
@@ -53,6 +56,32 @@ final class ServerSession {
         }
         await control?.close()
         control = nil
+        stopForwarding()
+    }
+
+    /// Serves server port `port` on this device's loopback (the same number when free) and
+    /// returns its local address.
+    func forward(_ port: UInt16) async throws -> URL {
+        let local: UInt16
+        if let existing = forwardedPorts[port] {
+            local = existing
+        } else {
+            let forwarder = PortForwarder(endpoint: endpoint, remotePort: port)
+            local = try await forwarder.start()
+            forwarders[port] = forwarder
+            forwardedPorts[port] = local
+        }
+        guard let url = URL(string: "http://127.0.0.1:\(local)/") else { throw ClientError.badEndpoint }
+        return url
+    }
+
+    /// Stops serving `port`, or every forwarded port.
+    func stopForwarding(_ port: UInt16? = nil) {
+        let ports = port.map { [$0] } ?? Array(forwarders.keys)
+        for port in ports {
+            forwarders.removeValue(forKey: port)?.stop()
+            forwardedPorts[port] = nil
+        }
     }
 
     func createBlock(cols: UInt16 = 80, rows: UInt16 = 24) async throws -> BlockInfo {

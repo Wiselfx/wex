@@ -8,6 +8,8 @@ public struct BlockInfo: Hashable, Sendable, Codable, Identifiable {
     /// The PTY's foreground process (the shell, or the program it runs).
     public var process: String
     public var activity: Activity
+    /// TCP ports the block's programs listen on, ascending; reachable through a tunnel.
+    public var ports: [UInt16]
     public var cols: UInt16
     public var rows: UInt16
     public var state: BlockState
@@ -16,7 +18,7 @@ public struct BlockInfo: Hashable, Sendable, Codable, Identifiable {
     public var createdAt: UInt64
 
     enum CodingKeys: String, CodingKey {
-        case id, command, name, title, pwd, process, activity, cols, rows, state
+        case id, command, name, title, pwd, process, activity, ports, cols, rows, state
         case exitCode = "exit_code"
         case createdAt = "created_at"
     }
@@ -30,6 +32,7 @@ public struct BlockInfo: Hashable, Sendable, Codable, Identifiable {
         pwd = try c.decode(String.self, forKey: .pwd)
         process = try c.decodeIfPresent(String.self, forKey: .process) ?? ""
         activity = try c.decodeIfPresent(Activity.self, forKey: .activity) ?? Activity()
+        ports = try c.decodeIfPresent([UInt16].self, forKey: .ports) ?? []
         cols = try c.decode(UInt16.self, forKey: .cols)
         rows = try c.decode(UInt16.self, forKey: .rows)
         state = try c.decode(BlockState.self, forKey: .state)
