@@ -23,7 +23,7 @@ table.
 | Layer | Rust (`server/crates/`) | Swift (`app/WexKit/Sources/`) | Contents |
 |---|---|---|---|
 | Wire | `wex-protocol` | `WexProtocol` | Message and frame types, snapshot record framing. No I/O, no libghostty. |
-| Terminal | `wex-term` | `Ghostty` | libghostty-vt wrappers. Server: engine, snapshots. App: terminal, snapshot restore, render state, frame layout, selection, key and paste encoding. |
+| Terminal | `wex-term` | `Ghostty` | libghostty-vt wrappers. Server: engine, snapshots. App: terminal, snapshot restore, render state, frame layout, smooth-scroll placement, selection, key, mouse and paste encoding. |
 | Service | `wex-server`, `wex-tailnet` | `WexClient` | Networking and lifecycles. Server: blocks, channels, backpressure, listeners, tailnet node. App: connections, block mirror, reconnecting link. |
 
 `wex-tailnet` wraps libtailscale: node start, status, listener, LocalAPI `whois`. Admission
@@ -36,7 +36,7 @@ The iOS app (`app/Wex/`) holds UI only, one folder per screen:
 | `Hosts` | Saved servers. Per host: direct, or via the in-app tailnet node. |
 | `Server` | One server's control connection and its block list. |
 | `Tailnet` | In-app TailscaleKit node: start, login state, proxied URLSession. |
-| `Terminal` | An open block. `Rendering/`: all drawing code. `Input/`: hardware keys, key bar, UITextInput (input methods, dictation), touch selection, Copy and Paste. |
+| `Terminal` | An open block. `Rendering/`: all drawing code. `Scrolling/`: scroll physics. `Input/`: hardware keys, key bar, UITextInput (input methods, dictation), touch selection, Copy and Paste. |
 
 Networking, protocol, selection logic and encoders live in WexKit, where they are tested
 without a screen.
@@ -47,7 +47,35 @@ without a screen.
 2. `FrameLayout` (Ghostty, unit-tested): what to draw, in cells. Resolved colors (inverse,
    selection), faint text, wide characters, decorations, cursor shape.
 3. `QuadBuilder` (app): cells to pixel quads. Sole owner of decoration geometry.
-4. `TerminalRenderer` (app): glyph atlas, one instanced Metal draw per frame.
+4. `TerminalRenderer` (app): glyph atlas, one instanced Metal draw per frame. A uniform
+   shift places the grid (padding, smooth scrolling) in whole device pixels.
+
+The grid is inset by `TerminalUIView.padding`; leftover width is split evenly. A blinking
+cursor (as the program sets it) toggles on a 600 ms timer; the display link sleeps when idle.
+
+### Scrolling
+
+`ScrollSurface` (app): a transparent, empty `UIScrollView` over the terminal for system
+physics (tracking, deceleration, bounce, indicator). Read once per display-link frame.
+
+| Terminal state | Scroll gesture becomes |
+|---|---|
+| Primary screen, no mouse tracking | Viewport movement through history, pixel-smooth. |
+| Mouse tracking on | Wheel reports (buttons 4/5), `MouseEncoder` (libghostty mouse encoder). |
+| Alternate screen, mode 1007 on | Cursor up/down keys, cursor-key mode respected. |
+
+Routing is `Terminal.wheelInput` (Ghostty layer), after Ghostty's `Surface.scrollCallback`.
+Smooth history scrolling (`SmoothScroll`, Ghostty layer, unit-tested): libghostty renders
+whole-row viewports only, so a fractional position is drawn as the nearest viewport shifted
+by the fraction, plus one edge row taken from recently captured rows. Something else moving
+the viewport (output while at the bottom, typing) wins unless a finger is on the screen.
+
+### Keyboard
+
+`TerminalContainerView` pins the terminal's bottom to `keyboardLayoutGuide`: the grid
+shrinks while the keyboard shows and the server resizes the PTY. The key bar is the
+terminal's `inputAccessoryView` (above the software keyboard; at the bottom with a hardware
+keyboard) and holds a key that hides the keyboard. A tap on the terminal shows it again.
 
 ### Placement of changes
 

@@ -11,8 +11,11 @@ struct Quad {
     uint kind;
 };
 
+// Must match TerminalRenderer.draw.
 struct Uniforms {
     float2 viewport;
+    // Pixels added to every quad (smooth scrolling).
+    float2 shift;
 };
 
 struct Fragment {
@@ -28,7 +31,7 @@ vertex Fragment quad_vertex(uint vertexID [[vertex_id]],
                             constant Uniforms &uniforms [[buffer(1)]]) {
     Quad quad = quads[instanceID];
     float2 corner = float2(vertexID & 1, vertexID >> 1);
-    float2 pixel = quad.origin + corner * quad.size;
+    float2 pixel = quad.origin + corner * quad.size + uniforms.shift;
     Fragment out;
     out.position = float4(pixel.x / uniforms.viewport.x * 2.0 - 1.0,
                           1.0 - pixel.y / uniforms.viewport.y * 2.0, 0.0, 1.0);

@@ -101,6 +101,7 @@ An admitted client runs programs as the server's user.
 ## Tests
 
 ```sh
+scripts/check.sh                             # all local checks (pins, Rust, Swift)
 cd server && cargo test --workspace          # unit, fixture, end-to-end
 scripts/build-libghostty.sh                  # libghostty-vt for the Swift package
 cargo build -p wex-server --no-default-features --manifest-path server/Cargo.toml
@@ -115,8 +116,9 @@ the server's terminal, including a 17 MB flood against a client that stops readi
 iOS, iPhone first; iPad supported. macOS is used by CI only: Swift tests (native and on an
 iPhone simulator) and the app build.
 
-CI builds an unsigned IPA on every push to `main`: artifact `Wex-unsigned-ipa`, workflow
-`app`. Local build on a Mac: `scripts/build-libghostty.sh`, then
+Workflows are manual (`workflow_dispatch`); routine checks run locally with
+`scripts/check.sh`. Workflow `app` compiles and tests on macOS and an iPhone simulator; with
+input `ipa` it also publishes the unsigned IPA, artifact `Wex-unsigned-ipa`. Local build on a Mac: `scripts/build-libghostty.sh`, then
 `cd app && xcodegen generate`, then open `Wex.xcodeproj`.
 
 ## Credits

@@ -134,7 +134,7 @@ public final class Terminal {
         _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(renderHold, to: UnsafeRawPointer.self))
     }
 
-    private func value<T: BitwiseCopyable>(of key: GhosttyTerminalData, as: T.Type) -> T? {
+    func value<T: BitwiseCopyable>(of key: GhosttyTerminalData, as: T.Type) -> T? {
         let value = UnsafeMutablePointer<T>.allocate(capacity: 1)
         defer { value.deallocate() }
         guard ghostty_terminal_get(handle, key, value) == GHOSTTY_SUCCESS else { return nil }

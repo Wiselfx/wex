@@ -5,9 +5,11 @@ import WexProtocol
 
 /// Shows a block mirror's terminal and takes touch and keyboard input.
 ///
-/// A display link drives frames: restore a little history, capture changed rows from the
-/// terminal (respecting synchronized-output holds), and render only when something changed.
-/// Rendering is Metal (`Rendering/`); this view only decides when. Keyboard and selection
+/// A display link drives frames: restore a little history, apply scrolling, capture changed
+/// rows from the terminal (respecting synchronized-output holds), and render only when
+/// something changed. Rendering is Metal (`Rendering/`); this view only decides when.
+/// Scrolling: a ``ScrollSurface`` supplies the physics; history moves pixel-smoothly
+/// (``SmoothScroll``), full-screen programs receive wheel input. Keyboard and selection
 /// handling are extensions in `Input/`.
 final class TerminalUIView: UIView {
     var mirror: BlockMirror?
@@ -15,8 +17,16 @@ final class TerminalUIView: UIView {
     var onKey: ((KeyPress) -> Void)?
     var onGridSize: ((TerminalSize) -> Void)?
     var onPaste: ((String) -> Void)?
+    /// Encoded input other than keys and paste (wheel reports, alternate-scroll keys).
+    var onInput: (([UInt8]) -> Void)?
+    /// Shown above the software keyboard (and at the bottom with a hardware keyboard).
+    var keyBar: UIView?
 
     let font = TerminalFont(size: 13)
+    /// Space kept around the grid, in points. Leftover width is split evenly.
+    static let padding = UIEdgeInsets(top: 2, left: 4, bottom: 0, right: 4)
+    /// Top-left corner of the grid, in points.
+    private(set) var gridOrigin: CGPoint = .zero
     private lazy var renderer = TerminalRenderer(font: font)
     private var renderState: RenderState?
     private weak var boundTerminal: Terminal?
@@ -26,9 +36,19 @@ final class TerminalUIView: UIView {
     private var holdPolicy = RenderHoldPolicy()
     private var displayLink: CADisplayLink?
     private var lastGrid: TerminalSize?
-    private var panRemainder: CGFloat = 0
+    private let scrollSurface = ScrollSurface()
+    private var smoothScroll = SmoothScroll()
+    private var placement = SmoothScroll.Placement(top: 0, shift: 0, edge: nil)
+    /// The viewport top this view last set; any other value means something else moved it.
+    private var requestedTop: Int?
+    private lazy var mouseEncoder = try? MouseEncoder()
     /// Frames in a row with nothing to draw; the display link sleeps after a few.
     private var idleTicks = 0
+    /// Cursor blink (when the program asks for a blinking cursor): a timer, so a quiet
+    /// terminal does not keep the display link running.
+    private var blinkTimer: Timer?
+    private var cursorBlinkOn = true
+    static let blinkInterval: TimeInterval = 0.6
 
     // Selection state (see TerminalUIView+Selection.swift).
     var selectionAnchor: SelectionBounds?
@@ -45,11 +65,16 @@ final class TerminalUIView: UIView {
         super.init(frame: frame)
         isOpaque = true
         backgroundColor = .black
-        if let metalLayer { renderer?.configure(metalLayer) }
+        if let metalLayer {
+            renderer?.configure(metalLayer)
+            // No stretching while the bounds animate (keyboard); new frames follow the layout.
+            metalLayer.contentsGravity = .topLeft
+        }
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(selectText(_:))))
         addInteraction(editMenu)
-        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(scrollHistory(_:))))
+        scrollSurface.onScroll = { [weak self] in self?.wake() }
+        addSubview(scrollSurface)
         compositionLabel.isHidden = true
         addSubview(compositionLabel)
         isAccessibilityElement = true
@@ -72,18 +97,28 @@ final class TerminalUIView: UIView {
         super.didMoveToWindow()
         displayLink?.invalidate()
         displayLink = nil
+        blinkTimer?.invalidate()
+        blinkTimer = nil
         guard window != nil else { return }
         metalLayer?.contentsScale = traitCollection.displayScale
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
+        if let cursor { restartBlink(for: cursor) }
         becomeFirstResponder()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        scrollSurface.frame = bounds
         let scale = traitCollection.displayScale
+        let padding = Self.padding
+        let usableWidth = bounds.width - padding.left - padding.right
+        let usableHeight = bounds.height - padding.top - padding.bottom
+        let cols = max(Int(usableWidth / font.cellWidth), 0)
+        let leftover = usableWidth - CGFloat(cols) * font.cellWidth
+        gridOrigin = CGPoint(x: ((padding.left + leftover / 2) * scale).rounded() / scale, y: padding.top)
         if let metalLayer {
             metalLayer.contentsScale = scale
             let drawable = CGSize(width: bounds.width * scale, height: bounds.height * scale)
@@ -93,13 +128,14 @@ final class TerminalUIView: UIView {
             }
         }
         let grid = TerminalSize(
-            cols: UInt16(clamping: Int(bounds.width / font.cellWidth)),
-            rows: UInt16(clamping: Int(bounds.height / font.cellHeight)),
+            cols: UInt16(clamping: cols),
+            rows: UInt16(clamping: max(Int(usableHeight / font.cellHeight), 0)),
             cellWidthPx: UInt32(font.cellWidth * scale),
             cellHeightPx: UInt32(font.cellHeight * scale)
         )
         guard grid != lastGrid, grid.cols > 0, grid.rows > 0 else { return }
         lastGrid = grid
+        smoothScroll.forget()
         onGridSize?(grid)
     }
 
@@ -111,17 +147,34 @@ final class TerminalUIView: UIView {
         displayLink?.isPaused = false
     }
 
+    /// The terminal's content changed (output, selection): captured edge rows are stale.
+    func contentChanged() {
+        smoothScroll.forget()
+        wake()
+    }
+
+    /// Drawing shift in points (smooth scrolling), for converting touches to cells.
+    var rowShift: CGFloat { CGFloat(placement.shift) * font.cellHeight }
+
+    /// The grid size last reported, if laid out.
+    var grid: TerminalSize? { lastGrid }
+
     @objc private func tick() {
         guard let mirror else { return }
         let restoring = (try? mirror.restoreHistory(maxSteps: 2)) ?? false
         guard let terminal = mirror.terminal else { return }
         if terminal !== boundTerminal { bind(terminal) }
+        let moved = followScroll(terminal)
         var drew = false
         if holdPolicy.shouldUpdate(at: .now) {
             drew = capture(from: terminal)
         }
-        // Sleep when idle so a quiet terminal costs no battery; output wakes it.
-        if drew || restoring || holdPolicy.isHolding {
+        if moved, !drew, !holdPolicy.isHolding {
+            render()
+            drew = true
+        }
+        // Sleep when idle so a quiet terminal costs no battery; output and scrolling wake it.
+        if drew || restoring || holdPolicy.isHolding || scrollSurface.isMoving {
             idleTicks = 0
         } else {
             idleTicks += 1
@@ -134,6 +187,8 @@ final class TerminalUIView: UIView {
         renderState = try? RenderState()
         rows = []
         holdPolicy = RenderHoldPolicy()
+        smoothScroll.forget()
+        requestedTop = nil
         terminal.onRenderHold = { [weak self, weak terminal] held in
             MainActor.assumeIsolated {
                 guard let self, let terminal else { return }
@@ -154,34 +209,103 @@ final class TerminalUIView: UIView {
             }
         }
         colors = renderState.colors
+        if renderState.cursor != cursor { restartBlink(for: renderState.cursor) }
         cursor = renderState.cursor
         renderState.markClean()
+        if !terminal.isAlternateScreen {
+            smoothScroll.store(rows, top: Int(clamping: terminal.scrollbar.offset))
+        }
         render()
         return true
     }
 
     private func render() {
-        guard let colors, let cursor, let metalLayer, let renderer else { return }
+        guard var cursor, let colors, let metalLayer, let renderer else { return }
+        if cursor.blinking, !cursorBlinkOn { cursor.visible = false }
         let columns = rows.first?.cells.count ?? 0
-        renderer.draw(FrameLayout(rows: rows, columns: columns, colors: colors, cursor: cursor), in: metalLayer)
+        let drawn = smoothScroll.rows(rows, placement: placement)
+        // Whole device pixels: glyphs sample the atlas 1:1.
+        let scale = traitCollection.displayScale
+        let shift = SIMD2(Float((gridOrigin.x * scale).rounded()), Float(((gridOrigin.y - rowShift) * scale).rounded()))
+        renderer.draw(FrameLayout(rows: drawn, columns: columns, colors: colors, cursor: cursor), in: metalLayer, shift: shift)
+    }
+
+    /// The cursor moved or changed: show it, then blink if the program asked for it.
+    private func restartBlink(for cursor: RenderCursor) {
+        cursorBlinkOn = true
+        blinkTimer?.invalidate()
+        blinkTimer = nil
+        guard cursor.blinking, cursor.visible, window != nil else { return }
+        let timer = Timer(timeInterval: Self.blinkInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.cursorBlinkOn.toggle()
+                self.render()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        blinkTimer = timer
+    }
+
+    // MARK: Scrolling
+
+    /// Applies the scroll surface to the terminal. History: moves the viewport to the
+    /// surface's position, drawing the fraction as a shift. Full-screen programs and mouse
+    /// tracking: whole lines become wheel input. Returns whether the drawing changed
+    /// without the viewport changing (shift or edge row only).
+    private func followScroll(_ terminal: Terminal) -> Bool {
+        let previous = placement
+        if terminal.isAlternateScreen || terminal.isMouseTracking {
+            scrollSurface.showWheel()
+            placement = SmoothScroll.Placement(top: 0, shift: 0, edge: nil)
+            requestedTop = nil
+            sendWheel(lines: scrollSurface.takeLines(cellHeight: font.cellHeight), to: terminal)
+            return placement != previous
+        }
+        let bar = terminal.scrollbar
+        let count = Int(clamping: bar.length)
+        let maxTop = max(Int(clamping: bar.total) - count, 0)
+        let top = Int(clamping: bar.offset)
+        // Moved by something else: output while following it, typing, history trimmed.
+        // Follow it unless a finger drags; typing (back at the bottom) also ends a fling.
+        let external = requestedTop != top
+        if external { smoothScroll.forget() }
+        let snap = external && (!scrollSurface.isMoving || (bar.isAtBottom && !scrollSurface.isTracking))
+        scrollSurface.showHistory(maxTop: maxTop, cellHeight: font.cellHeight, moveTo: snap ? top : nil)
+        placement = smoothScroll.place(position: scrollSurface.position(cellHeight: font.cellHeight), count: count, maxTop: maxTop)
+        if placement.top >= maxTop {
+            // The bottom is "follow live output", not a pinned row.
+            if !bar.isAtBottom { terminal.scrollViewport(.bottom) }
+        } else if placement.top != top {
+            terminal.scrollViewport(.row(UInt64(placement.top)))
+        }
+        requestedTop = placement.top
+        return placement != previous
+    }
+
+    private func sendWheel(lines: Int, to terminal: Terminal) {
+        guard lines != 0, let mouseEncoder, let grid = lastGrid, let metalLayer else { return }
+        let scale = traitCollection.displayScale
+        let location = scrollSurface.panGestureRecognizer.location(in: self)
+        let point = CGPoint(x: max(location.x - gridOrigin.x, 0), y: max(location.y - gridOrigin.y + rowShift, 0))
+        let geometry = MouseGeometry(
+            screenWidth: UInt32(metalLayer.drawableSize.width),
+            screenHeight: UInt32(metalLayer.drawableSize.height),
+            cellWidth: grid.cellWidthPx,
+            cellHeight: grid.cellHeightPx
+        )
+        let bytes = terminal.wheelInput(
+            lines: lines, x: Float(point.x * scale), y: Float(point.y * scale),
+            geometry: geometry, encoder: mouseEncoder
+        )
+        if let bytes, !bytes.isEmpty { onInput?(bytes) }
     }
 
     // MARK: Input
 
-    /// Dragging down reveals older history, a row per cell height.
-    @objc private func scrollHistory(_ gesture: UIPanGestureRecognizer) {
-        guard let terminal = mirror?.terminal else { return }
-        if gesture.state == .began { panRemainder = 0 }
-        panRemainder += gesture.translation(in: self).y
-        gesture.setTranslation(.zero, in: self)
-        let rows = Int(panRemainder / font.cellHeight)
-        guard rows != 0 else { return }
-        panRemainder -= CGFloat(rows) * font.cellHeight
-        terminal.scrollViewport(.rows(-rows))
-        wake()
-    }
-
     override var canBecomeFirstResponder: Bool { true }
+
+    override var inputAccessoryView: UIView? { keyBar }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
@@ -202,9 +326,13 @@ final class TerminalUIView: UIView {
     /// The cursor's cell, in points.
     var cursorFrame: CGRect {
         guard let x = cursor?.x, let y = cursor?.y else {
-            return CGRect(x: 0, y: 0, width: font.cellWidth, height: font.cellHeight)
+            return CGRect(origin: gridOrigin, size: CGSize(width: font.cellWidth, height: font.cellHeight))
         }
-        return CGRect(x: CGFloat(x) * font.cellWidth, y: CGFloat(y) * font.cellHeight, width: font.cellWidth, height: font.cellHeight)
+        return CGRect(
+            x: gridOrigin.x + CGFloat(x) * font.cellWidth,
+            y: gridOrigin.y + CGFloat(y) * font.cellHeight - rowShift,
+            width: font.cellWidth, height: font.cellHeight
+        )
     }
 
     var autocorrectionType: UITextAutocorrectionType = .no

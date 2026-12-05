@@ -1,23 +1,29 @@
 import SwiftUI
 
-/// SwiftUI host for the UIKit terminal view (UIKit is needed for keyboard input).
+/// SwiftUI host for the UIKit terminal (UIKit is needed for keyboard input and the
+/// keyboard layout guide).
 struct TerminalView: UIViewRepresentable {
     let session: TerminalSession
 
-    func makeUIView(context: Context) -> TerminalUIView {
-        let view = TerminalUIView()
+    func makeUIView(context: Context) -> TerminalContainerView {
+        let container = TerminalContainerView()
+        let view = container.terminal
         view.mirror = session.mirror
         view.onText = { [session] in session.type($0) }
         view.onKey = { [session] in session.press($0) }
         view.onGridSize = { [session] in session.gridChanged(to: $0) }
         view.onPaste = { [session] in session.paste($0) }
-        session.onActivity = { [weak view] in view?.wake() }
-        return view
+        view.onInput = { [session] in session.send(input: $0) }
+        session.onActivity = { [weak view] in view?.contentChanged() }
+        container.installKeyBar(KeyBar(session: session) { [weak view] in
+            _ = view?.resignFirstResponder()
+        })
+        return container
     }
 
-    func updateUIView(_ view: TerminalUIView, context: Context) {}
+    func updateUIView(_ container: TerminalContainerView, context: Context) {}
 
-    static func dismantleUIView(_ view: TerminalUIView, coordinator: ()) {
-        view.mirror = nil
+    static func dismantleUIView(_ container: TerminalContainerView, coordinator: ()) {
+        container.terminal.mirror = nil
     }
 }

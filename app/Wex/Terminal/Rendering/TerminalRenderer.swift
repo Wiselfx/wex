@@ -42,7 +42,9 @@ final class TerminalRenderer {
         layer.isOpaque = true
     }
 
-    func draw(_ frame: FrameLayout, in layer: CAMetalLayer) {
+    /// Draws `frame` with its grid origin at `shift` device pixels (padding, smooth
+    /// scrolling).
+    func draw(_ frame: FrameLayout, in layer: CAMetalLayer, shift: SIMD2<Float> = .zero) {
         let scale = layer.contentsScale
         if scale != self.scale || atlas == nil {
             self.scale = scale
@@ -64,10 +66,11 @@ final class TerminalRenderer {
         if !quads.isEmpty, let buffer = quads.withUnsafeBytes({ bytes in
             bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
         }) {
-            var viewport = SIMD2(Float(layer.drawableSize.width), Float(layer.drawableSize.height))
+            // Matches `Uniforms` in Shaders.metal: viewport size, then shift.
+            var uniforms = SIMD4(Float(layer.drawableSize.width), Float(layer.drawableSize.height), shift.x, shift.y)
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-            encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
             encoder.setFragmentTexture(atlas.texture, index: 0)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: quads.count)
         }

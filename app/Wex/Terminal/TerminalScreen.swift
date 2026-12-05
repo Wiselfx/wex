@@ -12,12 +12,12 @@ struct TerminalScreen: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TerminalView(session: session)
-                .overlay(alignment: .top) { banner }
-            KeyBar(session: session)
-        }
-        .background(.black)
+        // The terminal tracks the keyboard itself (keyboard layout guide).
+        TerminalView(session: session)
+            .ignoresSafeArea(.keyboard)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .overlay(alignment: .top) { banner }
+            .background(.black)
         .navigationTitle(block.title.isEmpty ? String(localized: "Terminal") : block.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { session.stop() }

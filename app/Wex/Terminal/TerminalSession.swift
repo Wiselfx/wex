@@ -88,6 +88,12 @@ final class TerminalSession {
         send(terminal.encodePaste(text))
     }
 
+    /// Input the view already encoded (wheel reports, alternate-scroll keys). Leaves the
+    /// viewport where it is.
+    func send(input bytes: [UInt8]) {
+        link.send(bytes)
+    }
+
     private func send(_ bytes: [UInt8]) {
         // Typing returns to live output, as in Ghostty.
         if let terminal = mirror.terminal, !terminal.scrollbar.isAtBottom {

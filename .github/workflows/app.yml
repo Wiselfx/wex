@@ -3,6 +3,11 @@ name: app
 # Manual only. Routine checks run locally: scripts/check.sh.
 on:
   workflow_dispatch:
+    inputs:
+      ipa:
+        description: Publish the unsigned IPA as an artifact (otherwise compile and test only)
+        type: boolean
+        default: false
 
 concurrency:
   group: app-${{ github.ref }}
@@ -147,6 +152,7 @@ jobs:
         run: grep -E "error:" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -300 || true
 
       - name: Package the IPA
+        if: inputs.ipa
         run: |
           APP=$(ls -d "$RUNNER_TEMP"/Wex.xcarchive/Products/Applications/*.app | head -1)
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
@@ -154,6 +160,7 @@ jobs:
           cd "$RUNNER_TEMP/ipa" && zip -qry Wex-unsigned.ipa Payload && ls -lh Wex-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
+        if: inputs.ipa
         with:
           name: Wex-unsigned-ipa
           path: ${{ runner.temp }}/ipa/Wex-unsigned.ipa

@@ -1,11 +1,26 @@
 import Ghostty
 import SwiftUI
 
-/// Keys the software keyboard lacks.
+/// Keys the software keyboard lacks, and a key to hide the keyboard. Shown as the
+/// keyboard's accessory.
 struct KeyBar: View {
     @Bindable var session: TerminalSession
+    let hideKeyboard: () -> Void
 
     var body: some View {
+        HStack(spacing: 0) {
+            keys
+            Divider()
+                .padding(.vertical, 10)
+            Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down", action: hideKeyboard)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .frame(minWidth: 44, minHeight: 44)
+                .padding(.horizontal, 4)
+        }
+    }
+
+    private var keys: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 key("esc", label: "Escape") { session.press(KeyPress(key: .escape)) }
@@ -32,7 +47,6 @@ struct KeyBar: View {
         }
         .scrollIndicators(.hidden)
         .buttonStyle(.bordered)
-        .background(.bar)
     }
 
     private func key(_ title: String, symbol: Bool = false, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {

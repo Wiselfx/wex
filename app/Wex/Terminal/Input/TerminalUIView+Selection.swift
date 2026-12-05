@@ -27,7 +27,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         default:
             selectionAnchor = nil
         }
-        wake()
+        contentChanged()
     }
 
     /// A tap clears a selection, or brings up the keyboard.
@@ -35,7 +35,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         if let terminal = mirror?.terminal, terminal.hasSelection {
             terminal.clearSelection()
             editMenu.dismissMenu()
-            wake()
+            contentChanged()
         } else {
             becomeFirstResponder()
         }
@@ -68,7 +68,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         guard let terminal = mirror?.terminal, let text = terminal.selectedText(), !text.isEmpty else { return }
         UIPasteboard.general.string = text
         terminal.clearSelection()
-        wake()
+        contentChanged()
     }
 
     func pasteClipboard() {
@@ -78,11 +78,13 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
     }
 
     private func cell(at point: CGPoint) -> CellPoint {
-        let columns = max(Int(bounds.width / font.cellWidth), 1)
-        let rows = max(Int(bounds.height / font.cellHeight), 1)
+        let columns = max(Int(grid?.cols ?? 1), 1)
+        let rows = max(Int(grid?.rows ?? 1), 1)
+        let x = point.x - gridOrigin.x
+        let y = point.y - gridOrigin.y + rowShift
         return CellPoint(
-            column: min(max(Int(point.x / font.cellWidth), 0), columns - 1),
-            row: min(max(Int(point.y / font.cellHeight), 0), rows - 1)
+            column: min(max(Int(x / font.cellWidth), 0), columns - 1),
+            row: min(max(Int(y / font.cellHeight), 0), rows - 1)
         )
     }
 }

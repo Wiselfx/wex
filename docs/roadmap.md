@@ -14,8 +14,11 @@ Phases. ✅ done, ⏳ open.
 - **P3, app MVP.** ✅ Swift clients and block mirror, tested against the real server.
   ✅ Hosts, block list, terminal, key bar, hardware keys. ✅ Metal renderer, libghostty key
   encoder, input methods and dictation, scrollback, selection, Copy and Paste, reconnect.
-  ✅ TailscaleKit in-app node (CI build; device verification ⏳). ⏳ Find, settings, mouse
-  reporting, proxy rebuild after resume.
+  ✅ TailscaleKit in-app node, HTTPS on the tailnet; verified on a device. ✅ Pixel-smooth
+  history scrolling with system physics; wheel input for full-screen programs and mouse
+  tracking; keyboard-tracking layout, key bar on the keyboard, hide-keyboard key; grid
+  padding; cursor blink (device verification ⏳). ⏳ Find, settings, touch mouse reporting,
+  proxy rebuild after resume.
 - **P4, multiplexer and durability.** Sessions, windows, panes. `wex-ptyd`: programs survive
   upgrades. Restore after reboot.
 - **P5, extras.** Program status badges, resume records, `wex` CLI, `wex img` (SVG), SSH
