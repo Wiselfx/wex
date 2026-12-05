@@ -16,6 +16,8 @@ final class TerminalSession {
     private(set) var status: TerminalStatus = .attaching
     /// The key bar's Control key: applies to the next typed character.
     var isControlLatched = false
+    /// Called after frames change the mirror, so the view can wake its display link.
+    @ObservationIgnored var onActivity: (() -> Void)?
 
     @ObservationIgnored private let server: ServerSession
     @ObservationIgnored private let block: BlockID
@@ -85,6 +87,7 @@ final class TerminalSession {
         // Typing returns to live output, as in Ghostty.
         if let terminal = mirror.terminal, !terminal.scrollbar.isAtBottom {
             terminal.scrollViewport(.bottom)
+            onActivity?()
         }
         Task { try? await data.send(.input(bytes)) }
     }
@@ -124,6 +127,7 @@ final class TerminalSession {
             // Frames until the new snapshot begins are expected to fail too; ask once.
             await resync(via: data)
         }
+        onActivity?()
         if let code = mirror.exitCode {
             status = .exited(code)
         } else if mirror.terminal != nil {

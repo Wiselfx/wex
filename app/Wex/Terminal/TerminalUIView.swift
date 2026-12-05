@@ -23,6 +23,8 @@ final class TerminalUIView: UIView, UIKeyInput {
     private var displayLink: CADisplayLink?
     private var lastGrid: TerminalSize?
     private var panRemainder: CGFloat = 0
+    /// Frames in a row with nothing to draw; the display link sleeps after a few.
+    private var idleTicks = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -71,13 +73,28 @@ final class TerminalUIView: UIView, UIKeyInput {
 
     // MARK: Frames
 
+    /// Resumes frames after the display link slept (new output, input, scrolling).
+    func wake() {
+        idleTicks = 0
+        displayLink?.isPaused = false
+    }
+
     @objc private func tick() {
         guard let mirror else { return }
-        _ = try? mirror.restoreHistory(maxSteps: 2)
+        let restoring = (try? mirror.restoreHistory(maxSteps: 2)) ?? false
         guard let terminal = mirror.terminal else { return }
         if terminal !== boundTerminal { bind(terminal) }
-        guard holdPolicy.shouldUpdate(at: .now) else { return }
-        capture(from: terminal)
+        var drew = false
+        if holdPolicy.shouldUpdate(at: .now) {
+            drew = capture(from: terminal)
+        }
+        // Sleep when idle so a quiet terminal costs no battery; output wakes it.
+        if drew || restoring || holdPolicy.isHolding {
+            idleTicks = 0
+        } else {
+            idleTicks += 1
+            if idleTicks > 10 { displayLink?.isPaused = true }
+        }
     }
 
     private func bind(_ terminal: Terminal) {
@@ -94,8 +111,9 @@ final class TerminalUIView: UIView, UIKeyInput {
         }
     }
 
-    private func capture(from terminal: Terminal) {
-        guard let renderState, let dirty = try? renderState.update(from: terminal), dirty != .clean else { return }
+    @discardableResult
+    private func capture(from terminal: Terminal) -> Bool {
+        guard let renderState, let dirty = try? renderState.update(from: terminal), dirty != .clean else { return false }
         if dirty == .full || rows.count != renderState.rows {
             rows = renderState.rows(onlyDirty: false)
         } else {
@@ -107,6 +125,7 @@ final class TerminalUIView: UIView, UIKeyInput {
         cursor = renderState.cursor
         renderState.markClean()
         setNeedsDisplay()
+        return true
     }
 
     override func draw(_ rect: CGRect) {
@@ -135,6 +154,7 @@ final class TerminalUIView: UIView, UIKeyInput {
         guard rows != 0 else { return }
         panRemainder -= CGFloat(rows) * painter.font.cellHeight
         terminal.scrollViewport(.rows(-rows))
+        wake()
     }
 
 

@@ -62,6 +62,10 @@ with a client that stops reading.
 
 ## The app
 
+Wex is an iOS app, built for iPhone first (iPad works too). macOS appears in this repo only
+as the machine CI uses to build the app and run the Swift tests, natively and on an iPhone
+simulator; a Mac app is a possible later extra.
+
 CI builds an unsigned IPA on every push to `main` (the `Wex-unsigned-ipa` artifact of the
 `app` workflow) for sideloading. To build locally on a Mac: run `scripts/build-libghostty.sh`
 and `cd app && xcodegen generate`, then open `Wex.xcodeproj`.

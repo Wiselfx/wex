@@ -1,3 +1,5 @@
+#if os(macOS) || os(Linux)
+// Launches a server process, which iOS can't do; runs on macOS and Linux hosts.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -62,3 +64,4 @@ private func require<T>(_ value: T?) throws -> T {
     guard let value else { throw ClientError.badEndpoint }
     return value
 }
+#endif

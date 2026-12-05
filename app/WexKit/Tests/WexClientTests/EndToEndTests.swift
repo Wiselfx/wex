@@ -1,3 +1,5 @@
+#if os(macOS) || os(Linux)
+// Launches a server process, which iOS can't do; runs on macOS and Linux hosts.
 import Foundation
 import Testing
 import WexProtocol
@@ -83,3 +85,4 @@ struct EndToEndTests {
         await control.close()
     }
 }
+#endif
