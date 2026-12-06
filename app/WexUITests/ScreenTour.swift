@@ -1,0 +1,92 @@
+import XCTest
+
+/// Walks the main screens against a wex-server on the host's loopback and keeps a
+/// screenshot of each, for looking at layout and chrome on CI. The server address comes
+/// from `WEX_TOUR_URL` (passed by xcodebuild as `TEST_RUNNER_WEX_TOUR_URL`). Steps that
+/// find nothing to tap still take their screenshot; the tour records, it does not assert.
+final class ScreenTour: XCTestCase {
+    private var app: XCUIApplication!
+
+    @MainActor
+    func testTour() throws {
+        let url = ProcessInfo.processInfo.environment["WEX_TOUR_URL"] ?? "http://127.0.0.1:7681"
+        app = XCUIApplication()
+        // User defaults take launch arguments as property-list values: the saved server
+        // list, as JSON data.
+        app.launchArguments = ["-savedHosts", Self.plistData(Self.hostsJSON(url: url))]
+        app.launch()
+        shot("01-servers")
+
+        tap(app.buttons["Tour"].firstMatch, or: app.staticTexts["Tour"].firstMatch)
+        sleep(2)
+        shot("02-server")
+
+        tap(app.buttons["More"].firstMatch)
+        shot("03-server-menu")
+        tap(app.buttons["New Session"].firstMatch)
+        sleep(2)
+        shot("04-after-new-session")
+
+        if !app.otherElements["Terminal"].firstMatch.exists {
+            tap(app.cells.element(boundBy: 1))
+            sleep(2)
+        }
+        shot("05-terminal")
+
+        app.otherElements["Terminal"].firstMatch.tap()
+        sleep(1)
+        app.typeText("ls -la /\n")
+        sleep(1)
+        shot("06-terminal-keyboard")
+
+        tap(app.buttons["More"].firstMatch)
+        shot("07-more-menu")
+        tap(app.buttons["Split Pane"].firstMatch)
+        shot("08-split-menu")
+        tap(app.buttons["Right"].firstMatch)
+        sleep(2)
+        shot("09-two-panes")
+
+        tap(app.buttons["Command Palette"].firstMatch)
+        sleep(1)
+        shot("10-palette")
+        tap(app.buttons["Close"].firstMatch)
+
+        app.otherElements["Terminal"].firstMatch.swipeDown()
+        sleep(1)
+        shot("11-scrolled")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(1)
+        tap(app.buttons["Settings"].firstMatch)
+        sleep(1)
+        shot("12-settings")
+    }
+
+    private func tap(_ element: XCUIElement, or fallback: XCUIElement? = nil) {
+        if element.waitForExistence(timeout: 3) {
+            element.tap()
+        } else if let fallback, fallback.waitForExistence(timeout: 1) {
+            fallback.tap()
+        }
+    }
+
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private static func hostsJSON(url: String) -> Data {
+        let host: [String: Any] = [
+            "id": UUID().uuidString, "name": "Tour", "url": url, "viaTailnet": false, "startupCommand": "",
+        ]
+        return (try? JSONSerialization.data(withJSONObject: [host])) ?? Data()
+    }
+
+    /// Data in old-style property-list syntax: `<hex>`.
+    private static func plistData(_ data: Data) -> String {
+        "<" + data.map { String(format: "%02x", $0) }.joined() + ">"
+    }
+}

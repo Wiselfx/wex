@@ -8,6 +8,10 @@ on:
         description: Publish the unsigned IPA as an artifact (otherwise compile and test only)
         type: boolean
         default: false
+      screenshots:
+        description: Walk the main screens in the simulator against a wex-server and upload screenshots
+        type: boolean
+        default: false
 
 concurrency:
   group: app-${{ github.ref }}
@@ -111,6 +115,50 @@ jobs:
         run: |
           brew install xcodegen
           cd app && xcodegen generate
+
+      - name: Rust toolchain (screen tour server)
+        if: inputs.screenshots
+        run: |
+          command -v rustup >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Cache the screen tour server
+        if: inputs.screenshots
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+          key: tour-server-${{ runner.os }}-${{ hashFiles('server/Cargo.lock', 'ghostty.pin') }}
+          restore-keys: tour-server-${{ runner.os }}-
+
+      - name: Screen tour (simulator, against wex-server on loopback)
+        if: inputs.screenshots
+        run: |
+          set -o pipefail
+          cargo build --locked -p wex-server --no-default-features --manifest-path server/Cargo.toml
+          server/target/debug/wex-server --listen tcp://127.0.0.1:7681 --command /bin/zsh > "$RUNNER_TEMP/tour-server.log" 2>&1 &
+          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in sorted(d.items(), reverse=True) if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          TEST_RUNNER_WEX_TOUR_URL=http://127.0.0.1:7681 xcodebuild test \
+            -project app/Wex.xcodeproj -scheme Wex -destination "id=$SIM" \
+            -resultBundlePath "$RUNNER_TEMP/tour.xcresult" \
+            -derivedDataPath "$RUNNER_TEMP/TourData" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            2>&1 | tee "$RUNNER_TEMP/tour.log" | tail -40 || true
+          mkdir -p "$RUNNER_TEMP/shots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tour.xcresult" --output-path "$RUNNER_TEMP/shots" || true
+          ls "$RUNNER_TEMP/shots"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.screenshots && always()
+        with:
+          name: screen-tour
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/tour.log
+            ${{ runner.temp }}/tour-server.log
+          if-no-files-found: warn
 
       - name: Archive the app (unsigned)
         run: |

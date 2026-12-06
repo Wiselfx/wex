@@ -77,3 +77,25 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         # Drawn by scripts/icon/draw.py (light, dark, tinted).
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Walks the main screens against a wex-server on the host's loopback and keeps a
+  # screenshot of each (app.yml, screenshots input). Not part of routine checks.
+  WexUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - WexUITests
+    dependencies:
+      - target: Wex
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wiselfx.wex.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Wex
+schemes:
+  Wex:
+    build:
+      targets:
+        Wex: all
+    test:
+      targets:
+        - WexUITests
