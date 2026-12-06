@@ -69,10 +69,10 @@ struct TerminalPage: View {
             if session.isComposing {
                 ComposerBar(session: session)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-                    .transition(.moving(.move(edge: .bottom).combined(with: .opacity)))
+                    .transition(.moving(.scale(scale: 0.6).combined(with: .opacity)))
             }
         }
-        .animation(Motion.fading(Motion.screen), value: session.isComposing)
+        .animation(Motion.fading(Motion.pop), value: session.isComposing)
         .background(Color(theme.background))
         .attachmentPickers(source: $session.insertSource) { attachments in
             Task { await session.insert(attachments) }

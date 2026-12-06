@@ -48,12 +48,20 @@ struct ComposerBar: View {
                     .textInputAutocapitalization(.sentences)
                     .padding(.vertical, 8)
                     .submitLabel(.return)
-                Button("Send", systemImage: "arrow.up.circle.fill", action: send)
+                // Pressed while uploads run, Send waits for them; pressed again, it calls the
+                // send off.
+                Button(
+                    session.sendsWhenUploaded ? "Cancel Sending" : "Send",
+                    systemImage: session.sendsWhenUploaded ? "stop.circle.fill" : "arrow.up.circle.fill"
+                ) {
+                    if session.sendsWhenUploaded { session.cancelSending() } else { send() }
+                }
                     .labelStyle(.iconOnly)
                     .font(.title2)
+                    .contentTransition(.symbolEffect(.replace))
                     .buttonStyle(.borderless)
                     .frame(width: 36, height: 36)
-                    .disabled(!session.canSendDraft)
+                    .disabled(!session.hasDraft)
                     .overlay {
                         // Uploads still running: the share of their bytes sent, around Send.
                         if let progress = uploadProgress {

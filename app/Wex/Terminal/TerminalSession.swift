@@ -297,14 +297,28 @@ final class TerminalSession {
     }
 
     /// The draft can be sent: text or attachments, every upload finished.
-    var canSendDraft: Bool {
-        (!draft.isEmpty || !attachments.isEmpty) && attachments.allSatisfy(\.isFinished)
+    /// Text or attachments to send.
+    var hasDraft: Bool {
+        !draft.isEmpty || !attachments.isEmpty
     }
 
+    var canSendDraft: Bool {
+        hasDraft && attachments.allSatisfy(\.isFinished)
+    }
+
+    /// Send was pressed while attachments were still uploading: the draft goes once they
+    /// have all arrived. An upload failing, or ``cancelSending()``, calls it off.
+    private(set) var sendsWhenUploaded = false
+
     /// Sends the composer's text, followed by the paths of its uploaded attachments, as a
-    /// paste and Return; clears both.
+    /// paste and Return; clears both. With uploads still running, sends when they finish.
     func sendDraft() {
-        guard canSendDraft else { return }
+        guard hasDraft else { return }
+        guard canSendDraft else {
+            sendsWhenUploaded = true
+            return
+        }
+        sendsWhenUploaded = false
         let paths = ShellQuote.words(attachments.compactMap(\.path))
         let text = [draft, paths].filter { !$0.isEmpty }.joined(separator: draft.hasSuffix(" ") ? "" : " ")
         guard !text.isEmpty else { return }
@@ -346,6 +360,23 @@ final class TerminalSession {
         uploads.removeValue(forKey: id)?.cancel()
         attachments.first { $0.id == id }?.discard()
         attachments.removeAll { $0.id == id }
+        if attachments.isEmpty, draft.isEmpty { sendsWhenUploaded = false }
+        sendIfUploaded()
+    }
+
+    /// Calls off a send waiting for uploads; the draft stays.
+    func cancelSending() {
+        sendsWhenUploaded = false
+    }
+
+    /// A send waiting for uploads goes once they have all arrived; a failure calls it off.
+    private func sendIfUploaded() {
+        guard sendsWhenUploaded, attachments.allSatisfy(\.isFinished) else { return }
+        guard attachments.allSatisfy({ $0.path != nil }) else {
+            sendsWhenUploaded = false
+            return
+        }
+        sendDraft()
     }
 
     /// Uploads files and types their paths into the terminal, in order, once all arrived.
@@ -401,7 +432,9 @@ final class TerminalSession {
             items[index].state = state
         }
         switch list {
-        case .composer: update(&attachments)
+        case .composer:
+            update(&attachments)
+            sendIfUploaded()
         case .insertion: update(&inserting)
         }
     }

@@ -40,6 +40,8 @@ enum Motion {
     static let fade = Animation.easeOut(duration: 0.18)
     /// Lists inserting, removing and reordering rows: critically damped, no overshoot.
     static let list = Animation.spring(response: 0.3, dampingFraction: 1)
+    /// A floating control (the composer) growing in where it stands: a small bounce.
+    static let pop = Animation.spring(duration: 0.32, bounce: 0.2)
     /// A group of rows folding open or shut, its chevron turning with it.
     static let fold = Animation.easeInOut(duration: 0.28)
 }
