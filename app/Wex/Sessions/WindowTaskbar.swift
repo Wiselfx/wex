@@ -3,7 +3,7 @@ import WexProtocol
 
 /// The session's windows as a row of program marks on one glass capsule, the shown window
 /// lit, and a New Window button beside it; before them, when the shown window has several
-/// panes, a segment per pane (the shown one wide). Sits at the bottom of the terminal
+/// panes, its ``PaneSegments``. Sits at the bottom of the terminal
 /// screen, above the keyboard while it shows. With one window and one pane only the button
 /// shows.
 struct WindowTaskbar: View {
@@ -14,6 +14,8 @@ struct WindowTaskbar: View {
     /// The shown window's panes, in layout order, and the shown pane.
     var panes: [BlockID] = []
     var pane: BlockID?
+    /// The carousel's paged position, which the pane segments follow.
+    var scroll: PaneScroll?
     var selectPane: (BlockID) -> Void = { _ in }
     let select: (WindowView) -> Void
     let newWindow: () -> Void
@@ -27,14 +29,10 @@ struct WindowTaskbar: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 if panes.count > 1 {
-                    HStack(spacing: 4) {
-                        ForEach(Array(panes.enumerated()), id: \.element) { index, id in
-                            segment(id, index: index)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 34)
-                    .glassEffect(.regular.interactive(), in: .capsule)
+                    PaneSegments(panes: panes, shown: pane, scroll: scroll, select: selectPane)
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 if windows.count > 1 {
                     HStack(spacing: 2) {
@@ -97,23 +95,6 @@ struct WindowTaskbar: View {
         .accessibilityLabel(window.label)
         .accessibilityAddTraits(isShown ? .isSelected : [])
         .accessibilityHint(window.layout.blocks.count > 1 ? Text("\(window.layout.blocks.count) panes") : Text(""))
-    }
-
-    /// One pane: a short bar, long and lit while shown.
-    private func segment(_ id: BlockID, index: Int) -> some View {
-        let isShown = id == pane
-        return Button {
-            selectPane(id)
-        } label: {
-            Capsule()
-                .fill(isShown ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary.opacity(0.5)))
-                .frame(width: isShown ? 18 : 7, height: 7)
-                .frame(height: 34)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Pane \(index + 1) of \(panes.count)")
-        .accessibilityAddTraits(isShown ? .isSelected : [])
     }
 
     /// The most urgent listed status among the window's panes.

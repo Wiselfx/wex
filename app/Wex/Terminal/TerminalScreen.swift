@@ -14,7 +14,8 @@ import WexProtocol
 ///
 /// A block in a session window switches among that window's panes, in layout order. A
 /// detached block switches among detached blocks. On a wide screen a window's panes show
-/// side by side in a ``PaneCanvas``; the shown block is the focused pane.
+/// side by side in a ``PaneCanvas``; on a phone they page under the finger in a
+/// ``PaneCarousel``. The shown block is the focused pane.
 struct TerminalScreen: View {
     private let server: ServerSession
     @Environment(TerminalSettings.self) private var settings
@@ -46,6 +47,8 @@ struct TerminalScreen: View {
     /// The window position hint shows after a window switch, until this task ends.
     @State private var positionHint: Task<Void, Never>?
     @State private var showsPositionHint = false
+    /// The pane carousel's paged position, for the taskbar's pane segments.
+    @State private var paneScroll = PaneScroll()
     private let initial: BlockInfo
 
     init(server: ServerSession, block: BlockInfo) {
@@ -62,14 +65,19 @@ struct TerminalScreen: View {
                 } resize: { divider, ratio in
                     await resize(divider, to: ratio, in: canvas.session.id)
                 } pane: { id in
-                    if let info = server.blocks.first(where: { $0.id == id }) ?? (id == initial.id ? initial : nil) {
-                        page(info, isActive: id == blockID)
-                    } else {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                    paneContent(id)
                 }
                 .id(canvas.window.id)
+                .transition(.moving(slide))
+            } else if let place {
+                PaneCarousel(panes: place.window.layout.blocks, shown: blockID, scroll: paneScroll) { id in
+                    show(id, keepingKeyboard: hasKeyboard)
+                } newPane: {
+                    run(.splitRight)
+                } pane: { id in
+                    paneContent(id)
+                }
+                .id(place.window.id)
                 .transition(.moving(slide))
             } else {
                 page(block, isActive: true)
@@ -82,7 +90,7 @@ struct TerminalScreen: View {
             if showsTaskbar {
                 WindowTaskbar(
                     windows: place?.session.windows ?? [], current: place?.window.id, blocks: server.blocks,
-                    panes: canvas == nil ? place?.window.layout.blocks ?? [] : [], pane: blockID,
+                    panes: canvas == nil ? place?.window.layout.blocks ?? [] : [], pane: blockID, scroll: paneScroll,
                     selectPane: { show($0, keepingKeyboard: hasKeyboard) }
                 ) { window in
                     show(window.focusedBlock, keepingKeyboard: hasKeyboard)
@@ -257,7 +265,18 @@ struct TerminalScreen: View {
         )
     }
 
-    /// One block's page; in a canvas only the focused pane's page is active.
+    /// A pane of the shown window: its page, active when shown; a spinner until the server
+    /// lists the block.
+    @ViewBuilder private func paneContent(_ id: BlockID) -> some View {
+        if let info = server.blocks.first(where: { $0.id == id }) ?? (id == initial.id ? initial : nil) {
+            page(info, isActive: id == blockID)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// One block's page; in a canvas or carousel only the shown pane's page is active.
     private func page(_ info: BlockInfo, isActive: Bool) -> some View {
         TerminalPage(
             server: server, block: info, opensKeyboard: opensKeyboard, isActive: isActive,
