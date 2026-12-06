@@ -497,11 +497,17 @@ final class TerminalUIView: UIView {
         let maxTop = max(Int(clamping: bar.total) - count, 0)
         let top = Int(clamping: bar.offset)
         // Moved by something else: output while following it, typing, history trimmed.
-        // Follow it unless a finger drags; typing (back at the bottom) also ends a fling.
+        // At rest, or back at the bottom (typing) without a finger down: jump there. While a
+        // finger or fling moves history, the rows were renumbered under it: shift the surface
+        // by as many rows, so the text under the finger stays put. The terminal owns the
+        // row; the surface only reports where the user wants to be.
         let external = requestedTop != top
-        if external { smoothScroll.forget() }
         let snap = external && (!scrollSurface.isMoving || (bar.isAtBottom && !scrollSurface.isTracking))
+        let renumbered = external && !snap && !bar.isAtBottom ? requestedTop.map { top - $0 } : nil
+        // Captured edge rows are numbered the old way.
+        if external { smoothScroll.forget() }
         scrollSurface.showHistory(maxTop: maxTop, cellHeight: font.cellHeight, moveTo: snap ? top : nil)
+        if let renumbered { scrollSurface.shift(rows: renumbered, cellHeight: font.cellHeight) }
         let position = scrollSurface.position(cellHeight: font.cellHeight)
         placement = smoothScroll.place(position: preferences.smoothScrolling ? position : position.rounded(), count: count, maxTop: maxTop)
         if placement.top >= maxTop {

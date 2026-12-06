@@ -86,6 +86,13 @@ final class ScrollSurface: UIScrollView, UIScrollViewDelegate {
         }
     }
 
+    /// Moves the content by `rows` without ending a drag or fling: the terminal's rows were
+    /// renumbered (history trimmed, text reflowed) under a moving finger.
+    func shift(rows: Int, cellHeight: CGFloat) {
+        guard rows != 0 else { return }
+        contentOffset.y += CGFloat(rows) * cellHeight
+    }
+
     /// Fractional viewport top row.
     func position(cellHeight: CGFloat) -> Double {
         Double(contentOffset.y / cellHeight)
