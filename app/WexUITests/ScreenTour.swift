@@ -41,18 +41,19 @@ final class ScreenTour: XCTestCase {
         sleep(1)
         shot("06-terminal-keyboard")
 
-        tap(app.buttons["More"].firstMatch)
-        shot("07-more-menu")
-        tap(app.buttons["Split Pane"].firstMatch)
-        shot("08-split-menu")
-        tap(app.buttons["Right"].firstMatch)
-        sleep(2)
-        shot("09-two-panes")
-
         tap(app.buttons["Command Palette"].firstMatch)
         sleep(1)
-        shot("10-palette")
+        shot("07-palette")
         tap(app.buttons["Close"].firstMatch)
+        sleep(1)
+        shot("08-palette-closed")
+
+        tap(app.buttons["More"].firstMatch)
+        shot("09-more-menu")
+        tap(app.buttons["Split Pane"].firstMatch)
+        tap(app.buttons["Split Right"].firstMatch)
+        sleep(2)
+        shot("10-two-panes")
 
         if terminal.exists { terminal.swipeDown() }
         sleep(1)
