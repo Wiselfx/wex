@@ -133,7 +133,7 @@ struct CommandPalette: View {
         blocks.count > 1 ? blocks.map(Result.block) : []
     }
 
-    private func moveSelection(_ step: Int) -> KeyPress.Result {
+    private func moveSelection(_ step: Int) -> SwiftUI.KeyPress.Result {
         guard !shown.isEmpty else { return .ignored }
         selection = min(max(selection + step, 0), shown.count - 1)
         return .handled
