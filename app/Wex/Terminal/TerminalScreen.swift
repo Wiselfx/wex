@@ -24,6 +24,8 @@ struct TerminalScreen: View {
     /// Chosen in the palette; runs when its sheet has gone.
     @State private var pendingCommand: PaletteCommand?
     @State private var showsSettings = false
+    @State private var showsOverview = false
+    @State private var history = PaneHistory()
     @State private var isRenaming = false
     @State private var newName = ""
     @State private var renamingWindow: WindowView?
@@ -89,6 +91,7 @@ struct TerminalScreen: View {
             } failed: { actionError = $0.localizedDescription }
         }
         .animation(.snappy, value: server.lastClosed)
+        .onChange(of: blockID, initial: true) { history.visit(blockID) }
         .onChange(of: server.focusRequest) { _, request in
             if let request, request.block != blockID {
                 show(request.block, keepingKeyboard: session?.hasKeyboard?() ?? false)
@@ -97,6 +100,11 @@ struct TerminalScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Command Palette", systemImage: "command") { showsPalette = true }
+            }
+            if server.sessions.contains(where: { !$0.windows.isEmpty }) {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Windows", systemImage: "square.grid.2x2") { showsOverview = true }
+                }
             }
         }
         .toolbarTitleMenu {
@@ -126,6 +134,11 @@ struct TerminalScreen: View {
             }
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
+        .sheet(isPresented: $showsOverview) {
+            WindowOverview(sessions: server.sessions, blocks: server.blocks, current: blockID) { id in
+                show(id, keepingKeyboard: false)
+            }
+        }
         .alert("Rename Terminal", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
             Button("Rename") { Task { await rename() } }
@@ -256,6 +269,15 @@ struct TerminalScreen: View {
                 settings.fontSize = Double(TerminalUIView.defaultFontSize)
             },
             PaletteCommand(id: "theme.change", title: String(localized: "Change Theme…"), symbol: "paintpalette", keywords: ["colors", "palette", "appearance", "dark", "light"], page: .themes),
+            PaletteCommand(id: "pane.back", title: String(localized: "Go Back"), symbol: "chevron.backward", shortcut: "⌘⌥[", keywords: ["previous", "history", "last"]) {
+                run(.back)
+            },
+            PaletteCommand(id: "pane.forward", title: String(localized: "Go Forward"), symbol: "chevron.forward", shortcut: "⌘⌥]", keywords: ["next", "history"]) {
+                run(.forward)
+            },
+            PaletteCommand(id: "windows.overview", title: String(localized: "Show All Windows"), symbol: "square.grid.2x2", keywords: ["overview", "tabs", "sessions", "expose"]) {
+                showsOverview = true
+            },
             PaletteCommand(id: "settings.open", title: String(localized: "Settings…"), symbol: "gear", keywords: ["preferences", "options"]) {
                 showsSettings = true
             },
@@ -398,7 +420,17 @@ struct TerminalScreen: View {
         case .toggleZoom:
             guard canvas != nil, place?.window.layout.blocks.count ?? 0 > 1 else { return }
             Task { await toggleZoom(blockID) }
+        case .back:
+            guard let id = history.back(exists) else { return UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            show(id, keepingKeyboard: hasKeyboard)
+        case .forward:
+            guard let id = history.forward(exists) else { return UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            show(id, keepingKeyboard: hasKeyboard)
         }
+    }
+
+    private func exists(_ id: BlockID) -> Bool {
+        id != blockID && server.blocks.contains { $0.id == id && $0.state != .exited }
     }
 
     private func perform(_ action: PaneAction) {

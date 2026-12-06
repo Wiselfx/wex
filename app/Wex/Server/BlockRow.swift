@@ -6,6 +6,7 @@ struct BlockRow: View {
     let block: BlockInfo
     var forwarded: Set<UInt16> = []
     var needsAttention = false
+    var isMuted = false
 
     /// The status kind is set to show in lists.
     private var showsStatus: Bool {
@@ -26,6 +27,12 @@ struct BlockRow: View {
                     Text(title)
                         .lineLimit(1)
                         .fontWeight(needsAttention ? .semibold : .regular)
+                    if isMuted {
+                        Image(systemName: "bell.slash")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Muted")
+                    }
                     Spacer(minLength: 4)
                     if showsStatus {
                         ActivityBadge(activity: block.activity)

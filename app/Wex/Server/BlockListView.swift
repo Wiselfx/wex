@@ -188,7 +188,7 @@ struct BlockListView: View {
             Button {
                 openBlock = block
             } label: {
-                BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys), needsAttention: ledger.needsAttention(block))
+                BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys), needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block))
             }
             .foregroundStyle(.primary)
             .swipeActions {
@@ -198,10 +198,15 @@ struct BlockListView: View {
             }
             .contextMenu {
                 Button("Rename", systemImage: "pencil") { startRename(block) }
-                if ledger.needsAttention(block) {
-                    Button("Mark as Read", systemImage: "circle") { session.markSeen(block.id) }
+                if ledger.isMuted(block) {
+                    Button("Unmute", systemImage: "bell") { session.setMuted(block.id, false) }
                 } else {
-                    Button("Mark as Unread", systemImage: "circle.fill") { session.markUnread(block.id) }
+                    if ledger.needsAttention(block) {
+                        Button("Mark as Read", systemImage: "circle") { session.markSeen(block.id) }
+                    } else {
+                        Button("Mark as Unread", systemImage: "circle.fill") { session.markUnread(block.id) }
+                    }
+                    Button("Mute", systemImage: "bell.slash") { session.setMuted(block.id, true) }
                 }
                 if session.place(of: block.id) != nil {
                     Button("Detach from Window", systemImage: "rectangle.portrait.and.arrow.right") {

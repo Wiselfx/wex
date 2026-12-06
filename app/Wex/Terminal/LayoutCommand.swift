@@ -16,4 +16,8 @@ enum LayoutCommand {
     case focus(FocusDirection)
     /// ⌘⇧↩: the shown pane fills its window, or the layout returns.
     case toggleZoom
+    /// ⌘⌥[: the pane shown before, in any window or session.
+    case back
+    /// ⌘⌥]: the pane shown after, once gone back.
+    case forward
 }

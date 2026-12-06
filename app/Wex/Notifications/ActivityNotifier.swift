@@ -52,7 +52,7 @@ final class ActivityNotifier {
 
     /// The program asked for a notification.
     func programNotification(block: BlockInfo, host: SavedHost, title: String, body: String, shown: Bool) {
-        guard !shown else { return }
+        guard !shown, !ActivityLedger.shared.isMuted(block) else { return }
         let text = [title, body].filter { !$0.isEmpty }.joined(separator: ": ")
         guard !text.isEmpty else { return }
         post(block: block, host: host, body: text, kind: .message)

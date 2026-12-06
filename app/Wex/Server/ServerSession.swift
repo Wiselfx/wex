@@ -379,6 +379,13 @@ final class ServerSession {
         ActivityNotifier.shared.updateBadge(blocks)
     }
 
+    /// Mutes or unmutes the block's notifications and attention.
+    func setMuted(_ id: BlockID, _ value: Bool) {
+        guard let block = blocks.first(where: { $0.id == id }) else { return }
+        ActivityLedger.shared.setMuted(block, value)
+        ActivityNotifier.shared.updateBadge(blocks)
+    }
+
     /// Every block's report is seen.
     func markAllSeen() {
         ActivityLedger.shared.markAllSeen(blocks)

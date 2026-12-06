@@ -616,6 +616,8 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Pane Above"), action: #selector(focusUp), input: UIKeyCommand.inputUpArrow, modifierFlags: [.command, .alternate]),
             UIKeyCommand(title: String(localized: "Pane Below"), action: #selector(focusDown), input: UIKeyCommand.inputDownArrow, modifierFlags: [.command, .alternate]),
             UIKeyCommand(title: String(localized: "Zoom Pane"), action: #selector(toggleZoom), input: "\r", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: String(localized: "Go Back"), action: #selector(goBack), input: "[", modifierFlags: [.command, .alternate]),
+            UIKeyCommand(title: String(localized: "Go Forward"), action: #selector(goForward), input: "]", modifierFlags: [.command, .alternate]),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "p", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Reopen Closed Terminal"), action: #selector(reopenClosed), input: "t", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Find…"), action: #selector(find(_:)), input: "f", modifierFlags: .command),
@@ -660,6 +662,8 @@ final class TerminalUIView: UIView {
     @objc private func focusUp() { onLayoutCommand?(.focus(.up)) }
     @objc private func focusDown() { onLayoutCommand?(.focus(.down)) }
     @objc private func toggleZoom() { onLayoutCommand?(.toggleZoom) }
+    @objc private func goBack() { onLayoutCommand?(.back) }
+    @objc private func goForward() { onLayoutCommand?(.forward) }
     @objc private func previousPrompt() { jumpToPrompt(-1) }
     @objc private func nextPrompt() { jumpToPrompt(1) }
     @objc private func pageUp() { scrollHistory(byRows: -pageRows) }
