@@ -88,8 +88,8 @@ struct BlockListView: View {
                 }
             }
         }
-        .animation(.default, value: session.blocks.map(\.id))
-        .animation(.default, value: session.sessions)
+        .animation(Motion.fading(.default), value: session.blocks.map(\.id))
+        .animation(Motion.fading(.default), value: session.sessions)
         .overlay {
             if isConnected, session.blocks.isEmpty {
                 ContentUnavailableView {
@@ -102,7 +102,7 @@ struct BlockListView: View {
         .overlay(alignment: .bottom) {
             UndoCloseBanner(server: session, failed: show)
         }
-        .animation(.snappy, value: session.lastClosed)
+        .animation(Motion.fading(.snappy), value: session.lastClosed)
         .navigationTitle(host.name)
         .navigationDestination(item: $openBlock) { block in
             TerminalScreen(server: session, block: block)

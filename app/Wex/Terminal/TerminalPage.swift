@@ -58,8 +58,8 @@ struct TerminalPage: View {
                         if !session.inserting.isEmpty { UploadBanner(attachments: session.inserting) }
                         if let name = session.downloading { DownloadBanner(name: name) }
                     }
-                    .animation(.snappy, value: session.inserting.isEmpty)
-                    .animation(.snappy, value: session.downloading)
+                    .animation(Motion.fading(.snappy), value: session.inserting.isEmpty)
+                    .animation(Motion.fading(.snappy), value: session.downloading)
                 }
             if session.isComposing {
                 ComposerBar(session: session)
@@ -80,8 +80,8 @@ struct TerminalPage: View {
                     .transition(.moving(.scale(scale: 0.6).combined(with: .opacity)))
             }
         }
-        .animation(.snappy, value: session.isScrolledBack)
-        .animation(.smooth(duration: 0.25), value: session.isComposing)
+        .animation(Motion.fading(.snappy), value: session.isScrolledBack)
+        .animation(Motion.fading(.smooth(duration: 0.25)), value: session.isComposing)
         .background(Color(theme.background))
         .toolbar {
             if isActive {

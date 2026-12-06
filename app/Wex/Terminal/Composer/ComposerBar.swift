@@ -17,7 +17,7 @@ struct ComposerBar: View {
                     HStack(spacing: 6) {
                         ForEach(session.attachments) { attachment in
                             AttachmentChip(attachment: attachment) {
-                                withAnimation(.snappy) { session.removeAttachment(attachment.id) }
+                                withAnimation(Motion.fading(.snappy)) { session.removeAttachment(attachment.id) }
                             }
                             .transition(.moving(.scale.combined(with: .opacity)))
                         }
@@ -61,7 +61,7 @@ struct ComposerBar: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(.horizontal, 8)
         .padding(.bottom, 6)
-        .animation(.snappy, value: session.attachments.map(\.id))
+        .animation(Motion.fading(.snappy), value: session.attachments.map(\.id))
         .onAppear { focused = true }
         .sensoryFeedback(.impact(weight: .light), trigger: session.sentDrafts)
         .attachmentPickers(source: $source) { session.attach($0) } failed: { session.uploadError = $0 }

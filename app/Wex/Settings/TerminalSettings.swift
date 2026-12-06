@@ -128,6 +128,11 @@ final class TerminalSettings {
         didSet { defaults.set(colorScheme.rawValue, forKey: Key.colorScheme) }
     }
 
+    /// How the interface animates.
+    var animationStyle: AnimationStyle {
+        didSet { defaults.set(animationStyle.rawValue, forKey: AnimationStyle.key) }
+    }
+
     /// Controls take the theme's accent color.
     var tintsWithTheme: Bool {
         didSet { defaults.set(tintsWithTheme, forKey: Key.tintsWithTheme) }
@@ -283,6 +288,7 @@ final class TerminalSettings {
         improvesContrast = defaults.bool(forKey: Key.improvesContrast)
         cursorMotion = defaults.string(forKey: Key.cursorMotion).flatMap(CursorMotion.Style.init) ?? .glide
         colorScheme = defaults.string(forKey: Key.colorScheme).flatMap(AppColorScheme.init) ?? .system
+        animationStyle = defaults.string(forKey: AnimationStyle.key).flatMap(AnimationStyle.init) ?? .snappy
         tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name
         lightTheme = defaults.string(forKey: Key.lightTheme) ?? TerminalTheme.wexLight.name

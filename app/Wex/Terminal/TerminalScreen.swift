@@ -85,13 +85,13 @@ struct TerminalScreen: View {
                 .transition(.moving(.move(edge: .top).combined(with: .opacity)))
             }
         }
-        .animation(.snappy, value: place?.session.windows.count ?? 0)
+        .animation(Motion.fading(.snappy), value: place?.session.windows.count ?? 0)
         .overlay(alignment: .top) {
             UndoCloseBanner(server: server, edge: .top) { reopened in
                 show(reopened.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
             } failed: { actionError = $0.localizedDescription }
         }
-        .animation(.snappy, value: server.lastClosed)
+        .animation(Motion.fading(.snappy), value: server.lastClosed)
         .onChange(of: blockID, initial: true) { history.visit(blockID) }
         .onChange(of: server.focusRequest) { _, request in
             if let request, request.block != blockID {
@@ -402,7 +402,7 @@ struct TerminalScreen: View {
         forward = (ids.firstIndex(of: id) ?? 0) > (ids.firstIndex(of: blockID) ?? 0)
         opensKeyboard = keepingKeyboard
         UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(.smooth(duration: 0.3)) { blockID = id }
+        withAnimation(Motion.fading(.smooth(duration: 0.3))) { blockID = id }
         // The window's focus follows, for other devices and for coming back.
         Task { try? await server.focus(id) }
     }

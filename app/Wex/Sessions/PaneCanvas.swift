@@ -85,7 +85,7 @@ struct PaneCanvas<Pane: View>: View {
                     .transition(.opacity)
             }
         }
-        .animation(.snappy(duration: 0.2), value: dropZones[block])
+        .animation(Motion.fading(.snappy(duration: 0.2)), value: dropZones[block])
         .onDrop(of: [.plainText], delegate: PaneDropDelegate(target: block, size: size, zone: zone(of: block)) { dragged, zone in
             act(.drop(dragged, onto: block, zone))
         })
