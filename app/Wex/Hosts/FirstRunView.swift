@@ -1,70 +1,71 @@
 import SwiftUI
 
-/// Shown while no server is saved: what to run on the computer, and the three ways to add
-/// it here.
+/// Shown while no server is saved: a centred symbol, title and one sentence, and one button,
+/// Get Started. The button opens the steps (``FirstRunSteps``) in a sheet; the step chosen
+/// there runs once the sheet has gone, so the next sheet can open.
 struct FirstRunView: View {
     let scan: () -> Void
     let signIn: () -> Void
     let enterAddress: () -> Void
+    @State private var isShowingSteps = false
+    @State private var chosen: Step?
+    @ScaledMetric(relativeTo: .largeTitle) private var symbolSize = 72
+
+    private enum Step {
+        case scan, signIn, enterAddress
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Image(systemName: "terminal")
-                        .font(.largeTitle)
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                    Text("Connect to a wex-server")
-                        .font(.title2.bold())
-                    Text("Terminals run on the computer and keep running when this device sleeps or disconnects.")
-                        .foregroundStyle(.secondary)
-                }
-                step(1, "On the computer, start the server:") {
-                    Text(verbatim: "wex-server --tailnet wex")
-                        .font(.callout.monospaced())
-                        .textSelection(.enabled)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.fill.tertiary, in: .rect(cornerRadius: 8))
-                    Text("Without `--tailnet`, it serves the local network only.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                step(2, "Here, join the same tailnet:") {
-                    Button("Sign In to Tailnet", systemImage: "network", action: signIn)
-                        .buttonStyle(.bordered)
-                }
-                step(3, "Add the server:") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if QRScannerView.isAvailable {
-                            Button("Scan the Code from `wex-server pair`", systemImage: "qrcode.viewfinder", action: scan)
-                                .buttonStyle(.borderedProminent)
-                        }
-                        Button("Enter Address", systemImage: "keyboard", action: enterAddress)
-                            .buttonStyle(.bordered)
+            VStack(spacing: 14) {
+                Image(systemName: "terminal")
+                    .font(.system(size: symbolSize, weight: .light))
+                    .foregroundStyle(.tint)
+                    .padding(.bottom, 6)
+                    .accessibilityHidden(true)
+                Text("Connect to a wex-server")
+                    .font(.title.bold())
+                Text("Terminals run on the computer and keep running when this device sleeps or disconnects.")
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 40)
+                Button("Get Started") { isShowingSteps = true }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .padding(.top, 10)
+            }
+            .multilineTextAlignment(.center)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center)
+        .scrollBounceBehavior(.basedOnSize)
+        .sheet(isPresented: $isShowingSteps, onDismiss: runChosen) {
+            NavigationStack {
+                FirstRunSteps(
+                    scan: { choose(.scan) }, signIn: { choose(.signIn) }, enterAddress: { choose(.enterAddress) }
+                )
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { isShowingSteps = false }
                     }
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 520, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
     }
 
-    private func step(_ number: Int, _ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(number, format: .number)
-                .font(.headline.monospacedDigit())
-                .frame(width: 28, height: 28)
-                .background(.tint.opacity(0.15), in: .circle)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title)
-                    .font(.headline)
-                content()
-            }
+    private func choose(_ step: Step) {
+        chosen = step
+        isShowingSteps = false
+    }
+
+    private func runChosen() {
+        guard let step = chosen else { return }
+        chosen = nil
+        switch step {
+        case .scan: scan()
+        case .signIn: signIn()
+        case .enterAddress: enterAddress()
         }
-        .accessibilityElement(children: .contain)
     }
 }
