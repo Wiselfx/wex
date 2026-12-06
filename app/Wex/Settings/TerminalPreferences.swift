@@ -55,6 +55,8 @@ struct TerminalPreferences: Equatable {
     var cursorMotion = CursorMotion.Style.glide
     /// Minimum WCAG contrast of text against its background; 1 leaves colors as they are.
     var minimumContrast: Double = 1
+    /// Text colors snap to the theme's 16 colors and foreground.
+    var forcesThemePalette = false
     /// Hardware keyboards.
     var keyRepeat = KeyRepeat()
 

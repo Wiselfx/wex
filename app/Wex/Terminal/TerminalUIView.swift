@@ -38,7 +38,9 @@ final class TerminalUIView: UIView {
     var preferences = TerminalPreferences() {
         didSet {
             guard preferences != oldValue else { return }
-            if preferences.minimumContrast != oldValue.minimumContrast { contentChanged() }
+            if preferences.minimumContrast != oldValue.minimumContrast || preferences.forcesThemePalette != oldValue.forcesThemePalette {
+                contentChanged()
+            }
             cursorAppearanceChanged()
             if preferences.autocorrects != oldValue.autocorrects {
                 forgetTyped()
@@ -390,7 +392,8 @@ final class TerminalUIView: UIView {
         renderer.draw(
             FrameLayout(
                 rows: drawn, columns: columns, colors: colors, cursor: cursor,
-                minimumContrast: preferences.minimumContrast, highlights: theme.highlights
+                minimumContrast: preferences.minimumContrast, forcesThemePalette: preferences.forcesThemePalette,
+                highlights: theme.highlights
             ),
             in: metalLayer, shift: SIMD2(originX, originY), margins: margins,
             cursor: cursorDrawing(for: cursor, cell: SIMD2(cellWidth, cellHeight))

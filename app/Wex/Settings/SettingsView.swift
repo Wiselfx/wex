@@ -63,10 +63,11 @@ struct SettingsView: View {
                             LabeledContent("Light Appearance") { themeLabel(settings.lightTheme) }
                         }
                         Toggle("Improve Text Contrast", isOn: $settings.improvesContrast)
+                        Toggle("Force Theme Palette for Text", isOn: $settings.forcesThemePalette)
                     } header: {
                         Text("Theme")
                     } footer: {
-                        Text("The terminal uses the theme for the current appearance. Improve Text Contrast: text too close in color to its background is lightened or darkened until legible.")
+                        Text("The terminal uses the theme for the current appearance. Improve Text Contrast: text too close in color to its background is lightened or darkened until legible. Force Theme Palette for Text: programs' own text colors snap to the theme's nearest color.")
                     }
                 }
 

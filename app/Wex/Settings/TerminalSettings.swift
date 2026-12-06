@@ -123,6 +123,11 @@ final class TerminalSettings {
         didSet { defaults.set(improvesContrast, forKey: Key.improvesContrast) }
     }
 
+    /// Programs' text colors follow the theme: snapped to its nearest color.
+    var forcesThemePalette: Bool {
+        didSet { defaults.set(forcesThemePalette, forKey: Key.forcesThemePalette) }
+    }
+
     /// The app's appearance: the system's, or always light or dark.
     var colorScheme: AppColorScheme {
         didSet { defaults.set(colorScheme.rawValue, forKey: Key.colorScheme) }
@@ -212,7 +217,7 @@ final class TerminalSettings {
             cursorStyle: cursorStyle, cursorBlink: cursorBlink, smoothScrolling: smoothScrolling,
             opensKeyboardOnTap: opensKeyboardOnTap, copiesOnSelect: copiesOnSelect,
             autocorrects: autocorrects, blinkSpeed: cursorBlinkSpeed, cursorMotion: cursorMotion,
-            minimumContrast: improvesContrast ? 3 : 1, keyRepeat: keyRepeat
+            minimumContrast: improvesContrast ? 3 : 1, forcesThemePalette: forcesThemePalette, keyRepeat: keyRepeat
         )
     }
 
@@ -240,6 +245,7 @@ final class TerminalSettings {
         static let keyBarLayout = "keyboard.keyBarLayout"
         static let cursorBlinkSpeed = "terminal.cursorBlinkSpeed"
         static let improvesContrast = "terminal.improvesContrast"
+        static let forcesThemePalette = "terminal.forcesThemePalette"
         static let cursorMotion = "terminal.cursorMotion"
         static let colorScheme = "appearance.colorScheme"
         static let tintsWithTheme = "appearance.tintsWithTheme"
@@ -286,6 +292,7 @@ final class TerminalSettings {
             .flatMap { try? JSONDecoder().decode(KeyBarLayout.self, from: $0) } ?? .standard).normalized()
         cursorBlinkSpeed = defaults.string(forKey: Key.cursorBlinkSpeed).flatMap(TerminalPreferences.BlinkSpeed.init) ?? .normal
         improvesContrast = defaults.bool(forKey: Key.improvesContrast)
+        forcesThemePalette = defaults.bool(forKey: Key.forcesThemePalette)
         cursorMotion = defaults.string(forKey: Key.cursorMotion).flatMap(CursorMotion.Style.init) ?? .glide
         colorScheme = defaults.string(forKey: Key.colorScheme).flatMap(AppColorScheme.init) ?? .system
         animationStyle = defaults.string(forKey: AnimationStyle.key).flatMap(AnimationStyle.init) ?? .snappy

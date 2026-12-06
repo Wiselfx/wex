@@ -17,16 +17,21 @@ public struct FrameLayout: Hashable, Sendable {
 
     static let faintOpacity: Float = 0.55
     private var minimumContrast: Double = 1
+    /// Text colors snapped to: the theme's 16 colors and its foreground; empty: off.
+    private var textPalette: [RGB] = []
     private var highlights = HighlightColors()
 
     /// `minimumContrast` above 1: text colors too close to their background are pushed
-    /// toward black or white until they reach that WCAG ratio.
+    /// toward black or white until they reach that WCAG ratio. `forcesThemePalette`: text
+    /// colors are first snapped to the nearest of the theme's 16 colors and foreground, so
+    /// programs' own colors (256-color and 24-bit) follow the theme.
     public init(
         rows renderRows: [RenderRow], columns: Int, colors: RenderColors, cursor renderCursor: RenderCursor,
-        minimumContrast: Double = 1, highlights: HighlightColors = HighlightColors()
+        minimumContrast: Double = 1, forcesThemePalette: Bool = false, highlights: HighlightColors = HighlightColors()
     ) {
         self.columns = columns
         self.minimumContrast = minimumContrast
+        if forcesThemePalette { textPalette = Array(colors.palette.prefix(16)) + [colors.foreground] }
         self.highlights = highlights
         self.rows = renderRows.count
         background = colors.background
@@ -40,6 +45,7 @@ public struct FrameLayout: Hashable, Sendable {
         var run: CellRect?
         for (column, cell) in row.cells.enumerated() {
             var (foreground, background) = Self.colors(of: cell, in: colors, highlights: highlights)
+            if !textPalette.isEmpty { foreground = foreground.nearest(in: textPalette) }
             if minimumContrast > 1 {
                 foreground = foreground.ensuringContrast(minimumContrast, against: background ?? colors.background)
             }

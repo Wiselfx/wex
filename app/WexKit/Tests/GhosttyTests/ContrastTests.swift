@@ -24,6 +24,16 @@ struct ContrastTests {
         #expect(onLight.luminance < paleGray.luminance)
     }
 
+    @Test func colorsSnapToTheNearestThemeColor() {
+        let red = RGB(r: 205, g: 49, b: 49)
+        let blue = RGB(r: 36, g: 114, b: 200)
+        let palette = [black, red, blue, white]
+        #expect(RGB(r: 230, g: 40, b: 60).nearest(in: palette) == red)
+        #expect(RGB(r: 20, g: 90, b: 240).nearest(in: palette) == blue)
+        #expect(RGB(r: 240, g: 240, b: 235).nearest(in: palette) == white)
+        #expect(red.nearest(in: []) == red)
+    }
+
     @Test func enoughContrastIsKept() {
         let green = RGB(r: 80, g: 250, b: 123)
         #expect(green.ensuringContrast(3, against: black) == green)
