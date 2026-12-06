@@ -79,6 +79,8 @@ final class TerminalSession {
     @ObservationIgnored var onOpenPort: ((UInt16, String?) -> Void)?
     /// ⌘⇧T: reopen the terminal closed last (set by the screen).
     @ObservationIgnored var onReopenClosed: (() -> Void)?
+    /// A command for the server list was asked for (set by the screen).
+    @ObservationIgnored var onListCommand: ((ListCommand) -> Void)?
     /// The command palette was asked for (set by the screen).
     @ObservationIgnored var onShowPalette: (() -> Void)?
     /// Opens the server's Connection Info.

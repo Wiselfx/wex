@@ -8,3 +8,10 @@ enum ConnectionState: Equatable {
     /// No attempts until ``ServerSession/reconnectNow()`` or the tailnet starts running.
     case halted(reason: String)
 }
+
+extension ConnectionState {
+    /// The server is reached.
+    var isConnected: Bool {
+        if case .connected = self { true } else { false }
+    }
+}

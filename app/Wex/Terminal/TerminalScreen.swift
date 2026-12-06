@@ -296,6 +296,7 @@ struct TerminalScreen: View {
             shown.onShowPalette = { openPalette() }
             shown.onShowConnectionInfo = { showsConnectionInfo = true }
             shown.onReopenClosed = { Task { await reopenClosed() } }
+            shown.onListCommand = { showList($0) }
             shown.onLayoutCommand = { run($0) }
         } onSwitch: { request, hadKeyboard in
             switchBlock(request, keepingKeyboard: hadKeyboard)
@@ -383,6 +384,12 @@ struct TerminalScreen: View {
             },
             PaletteCommand(id: "windows.overview", title: String(localized: "Show All Windows"), symbol: "square.grid.2x2", keywords: ["overview", "tabs", "sessions", "expose"]) {
                 showsOverview = true
+            },
+            PaletteCommand(id: "list.activity", title: String(localized: "Toggle Activity"), symbol: "eye", shortcut: "⌘⇧A", keywords: ["eye", "filter", "working", "status", "list"]) {
+                showList(.toggleActivity)
+            },
+            PaletteCommand(id: "list.search", title: String(localized: "Focus Search"), symbol: "magnifyingglass", shortcut: "⌘⇧F", keywords: ["find", "filter", "terminals", "list"]) {
+                showList(.focusSearch)
             },
             PaletteCommand(id: "settings.open", title: String(localized: "Settings…"), symbol: "gear", keywords: ["preferences", "options"]) {
                 showsSettings = true
@@ -558,6 +565,12 @@ struct TerminalScreen: View {
         } catch {
             actionError = error.localizedDescription
         }
+    }
+
+    /// Returns to the server list, which runs `command`.
+    private func showList(_ command: ListCommand) {
+        server.requestList(command)
+        dismiss()
     }
 
     private func openPalette() {

@@ -1,6 +1,9 @@
 import SwiftUI
 import WexClient
 
+/// The saved servers, each with a dot while connected. Bottom: a glass row of Settings and
+/// a capsule of search and filter (``ListBottomBar``); the filter menu picks which servers
+/// show, and adds one. With no server saved, ``FirstRunView`` covers the list.
 struct HostListView: View {
     @Environment(HostStore.self) private var store
     @Environment(ServerHub.self) private var hub
@@ -11,20 +14,18 @@ struct HostListView: View {
     @State private var editingHost: SavedHost?
     @State private var removing: SavedHost?
     @State private var isScanningFirst = false
+    @State private var query = ""
+    @State private var isSearching = false
+    @AppStorage("hosts.filter") private var filter = HostFilter()
     /// A `wex://add` link to confirm.
     @Binding var incoming: HostLink?
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                ForEach(store.hosts) { host in
+                ForEach(shownHosts) { host in
                     NavigationLink(value: host) {
-                        VStack(alignment: .leading) {
-                            Text(host.name)
-                            Text(host.url.absoluteString)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        HostRow(host: host, isOnline: isOnline(host))
                     }
                     .contextMenu {
                         Button("Edit…", systemImage: "pencil") { editingHost = host }
@@ -35,7 +36,7 @@ struct HostListView: View {
                         Button("Edit", systemImage: "pencil") { editingHost = host }
                     }
                 }
-                .onMove(perform: store.move)
+                .onMove(perform: move)
             }
             .overlay {
                 if store.hosts.isEmpty {
@@ -47,21 +48,23 @@ struct HostListView: View {
                         isAdding = true
                     }
                     .background(Color(.systemGroupedBackground))
+                } else if let emptyReason {
+                    ListMessage(emptyReason.text)
                 }
             }
+            .animation(Motion.fading(Motion.fade), value: emptyReason)
+            .animation(Motion.fading(Motion.list), value: shownHosts.map(\.id))
+            .safeAreaBar(edge: .bottom) {
+                ListBottomBar(query: $query, isSearching: $isSearching, openSettings: { isShowingSettings = true }) {
+                    HostFilterMenu(hosts: store.hosts, filter: $filter) { isAdding = true }
+                }
+            }
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+            .toolbarBackgroundVisibility(.hidden, for: .bottomBar)
             .navigationTitle("Wex")
             .navigationDestination(for: SavedHost.self) { host in
                 if let session = hub.session(for: host) {
                     BlockListView(host: host, session: session)
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .bottomBar) {
-                    Button("Settings", systemImage: "gear") { isShowingSettings = true }
-                }
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    Button("Add Server", systemImage: "plus") { isAdding = true }
                 }
             }
             .sheet(isPresented: $isScanningFirst) {
@@ -101,6 +104,39 @@ struct HostListView: View {
             guard let request, let host = store.hosts.first(where: { $0.id == request.host }) else { return }
             if path != [host] { path = [host] }
         }
+    }
+
+    /// The saved servers that pass the filter and the search.
+    private var shownHosts: [SavedHost] {
+        store.hosts.filter { host in
+            filter.admits(host, isOnline: isOnline(host)) && matches(host)
+        }
+    }
+
+    /// The search text without surrounding white space.
+    private var needle: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Passes the search (name, address).
+    private func matches(_ host: SavedHost) -> Bool {
+        needle.isEmpty || host.name.localizedStandardContains(needle) || host.url.absoluteString.localizedStandardContains(needle)
+    }
+
+    private func isOnline(_ host: SavedHost) -> Bool {
+        hub.session(for: host)?.state.isConnected ?? false
+    }
+
+    private var emptyReason: HostEmptyReason? {
+        HostEmptyReason(
+            hasRows: !shownHosts.isEmpty, isSearching: !needle.isEmpty,
+            isNoneSelected: filter.excludesAll(store.hosts), isOnlineOnly: filter.onlineOnly,
+            isAllSelected: filter.includesAll(store.hosts)
+        )
+    }
+
+    /// Reordering applies to the whole list, so only while it shows all of it.
+    private func move(from source: IndexSet, to destination: Int) {
+        guard shownHosts.count == store.hosts.count else { return }
+        store.move(fromOffsets: source, toOffset: destination)
     }
 
     private var isRemoving: Binding<Bool> {

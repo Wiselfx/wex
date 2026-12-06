@@ -37,6 +37,8 @@ final class ServerSession {
     }
     /// The latest `block.focus`: the block to show.
     private(set) var focusRequest: FocusRequest?
+    /// The latest command a terminal's palette handed to the block list.
+    private(set) var listRequest: ListRequest?
     /// Server ports served on this device's loopback: server port to local port.
     var forwardedPorts: [UInt16: UInt16] {
         Dictionary(uniqueKeysWithValues: forwards.compactMap { $0.key.host == nil ? ($0.key.port, $0.value) : nil })
@@ -566,6 +568,11 @@ final class ServerSession {
     /// Shows `block`: the open terminal screen switches to it, else the block list opens it.
     func requestFocus(_ block: BlockID) {
         focusRequest = FocusRequest(block: block)
+    }
+
+    /// Hands `command` to the block list: the open terminal screen closes and the list runs it.
+    func requestList(_ command: ListCommand) {
+        listRequest = ListRequest(command: command)
     }
 
     /// On screen: the app is in front and showing this block.

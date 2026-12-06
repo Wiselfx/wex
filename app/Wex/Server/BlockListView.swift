@@ -9,8 +9,11 @@ import WexProtocol
 /// terminal with something to report, grouped by state (waiting, failed, working, done) or
 /// by session, newest first.
 ///
-/// Top bar: the server's name and one menu (create, connection, sorting). Bottom bar:
-/// Settings, search, and the activity filter.
+/// Top bar: the server's name and one menu (create, connection). Bottom: a glass row of
+/// Settings, search and filter, and the activity filter (``ListBottomBar``).
+///
+/// With nothing to show, one line says why: no search match, no activity, or (no network
+/// path, nothing cached) the offline block.
 struct BlockListView: View {
     /// Kept connected by ``ServerHub`` whether or not this list is shown.
     let session: ServerSession
@@ -42,6 +45,9 @@ struct BlockListView: View {
     @State private var collapsedStates: Set<Activity.State> = []
     @Namespace private var activitySpace
     @State private var query = ""
+    @State private var isSearching = false
+    /// A command from the terminal's palette, held while a terminal is open.
+    @State private var pendingCommand: ListCommand?
     @State private var isShowingSettings = false
     private let host: SavedHost
 
@@ -59,16 +65,18 @@ struct BlockListView: View {
                     ProgressView("Connecting")
                 }
             case let .reconnecting(attempt, reason):
-                Section {
-                    Label(reason, systemImage: session.isOnline ? "exclamationmark.triangle" : "wifi.slash")
-                        .foregroundStyle(.red)
-                    LabeledContent {
-                        ProgressView()
-                    } label: {
-                        Text("Reconnecting")
-                        Text("Attempt \(attempt)")
+                if !showsOfflineBlock {
+                    Section {
+                        Label(reason, systemImage: session.isOnline ? "exclamationmark.triangle" : "wifi.slash")
+                            .foregroundStyle(.red)
+                        LabeledContent {
+                            ProgressView()
+                        } label: {
+                            Text("Reconnecting")
+                            Text("Attempt \(attempt)")
+                        }
+                        Button("Retry Now") { session.reconnectNow() }
                     }
-                    Button("Retry Now") { session.reconnectNow() }
                 }
             case let .halted(reason):
                 Section {
@@ -100,13 +108,13 @@ struct BlockListView: View {
         .animation(Motion.fading(Motion.list), value: activityBlocks.map(\.id))
         .animation(Motion.fading(Motion.list), value: activityBlocks.map(\.activity.effectiveState))
         .overlay {
-            if let emptyReason {
-                Text(emptyReason.text)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-                    .transition(.opacity)
+            if showsOfflineBlock {
+                // After a moment, so a short drop does not flash it.
+                DelayedAppearance(delay: .milliseconds(300)) {
+                    OfflineBlock(viaTailnet: host.viaTailnet)
+                }
+            } else if let emptyReason {
+                ListMessage(emptyReason.text)
             } else if isConnected, session.blocks.isEmpty {
                 ContentUnavailableView {
                     Label("No Terminals", systemImage: "apple.terminal")
@@ -116,29 +124,28 @@ struct BlockListView: View {
             }
         }
         .animation(Motion.fading(Motion.fade), value: emptyReason)
-        .overlay(alignment: .bottom) {
-            UndoCloseBanner(server: session, failed: show)
+        .animation(Motion.fading(Motion.fade), value: showsOfflineBlock)
+        .safeAreaBar(edge: .bottom) {
+            VStack(spacing: 0) {
+                UndoCloseBanner(server: session, failed: show)
+                BlockListBottomBar(
+                    query: $query, isSearching: $isSearching, sortsByActivity: $sortByActivity,
+                    onlyActivity: $onlyActivity, grouping: $grouping, showsIdle: $showsIdle,
+                    attentionCount: attentionCount, openSettings: { isShowingSettings = true },
+                    markAllRead: session.markAllSeen
+                )
+            }
+            .animation(Motion.fading(Motion.state), value: session.lastClosed)
         }
-        .animation(Motion.fading(Motion.state), value: session.lastClosed)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .toolbarBackgroundVisibility(.hidden, for: .bottomBar)
         .navigationTitle(host.name)
         .navigationDestination(item: $openBlock) { block in
             TerminalScreen(server: session, block: block)
         }
-        .searchable(text: $query, prompt: "Search Terminals")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 serverMenu
-            }
-            ToolbarItem(placement: .bottomBar) {
-                Button("Settings", systemImage: "gear") { isShowingSettings = true }
-            }
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            DefaultToolbarItem(kind: .search, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) {
-                ActivityEyeButton(
-                    isOn: $onlyActivity, grouping: $grouping, showsIdle: $showsIdle,
-                    attentionCount: attentionCount, markAllRead: session.markAllSeen
-                )
             }
         }
         .sheet(isPresented: $isShowingSettings) { SettingsView() }
@@ -177,6 +184,11 @@ struct BlockListView: View {
         }
         .onChange(of: IntentRouter.shared.pending, initial: true) { openRequestedTerminal() }
         .onChange(of: isConnected) { openRequestedTerminal() }
+        .onChange(of: session.listRequest) { _, request in
+            pendingCommand = request?.command
+            runPendingCommand()
+        }
+        .onChange(of: openBlock) { runPendingCommand() }
         .onChange(of: session.focusRequest) { _, request in
             // With a terminal open, its screen switches blocks itself.
             guard openBlock == nil, let request, let block = session.blocks.first(where: { $0.id == request.block }) else { return }
@@ -266,7 +278,7 @@ struct BlockListView: View {
     }
 
     private func isOpen(_ state: Activity.State) -> Bool {
-        !collapsedStates.contains(state) || !query.isEmpty
+        !collapsedStates.contains(state) || isFiltering
     }
 
     private func toggle(_ state: Activity.State) {
@@ -279,16 +291,19 @@ struct BlockListView: View {
     private var emptyReason: FilteredEmptyReason? {
         // The first connect shows its own spinner; nothing is known yet to call the list empty.
         if case .connecting = session.state, session.blocks.isEmpty { return nil }
+        if showsOfflineBlock { return nil }
         let hasRows = if onlyActivity {
             !activityBlocks.isEmpty
         } else {
             session.sessions.contains { !shownWindows($0).isEmpty } || !session.detachedBlocks.filter(isShown).isEmpty
         }
-        let isOffline = switch session.state {
-        case .reconnecting, .halted: true
-        case .connecting, .connected: false
-        }
-        return FilteredEmptyReason(hasRows: hasRows, isSearching: !query.isEmpty, isOnlyActivity: onlyActivity, isOffline: isOffline)
+        return FilteredEmptyReason(hasRows: hasRows, isSearching: isFiltering, isOnlyActivity: onlyActivity)
+    }
+
+    /// No network path and nothing cached: the list has nothing to show but that.
+    private var showsOfflineBlock: Bool {
+        guard case .reconnecting = session.state, !session.isOnline else { return false }
+        return session.sessions.isEmpty && session.blocks.isEmpty
     }
 
     /// The confirmation text for closing a session: how many terminals end, what state they
@@ -460,7 +475,7 @@ struct BlockListView: View {
         }
     }
 
-    /// Create, connection and sorting; Mark All as Read.
+    /// Create and connection; Mark All as Read.
     private var serverMenu: some View {
         Menu {
             Section {
@@ -473,7 +488,6 @@ struct BlockListView: View {
             Section {
                 Button("Mark All as Read", systemImage: "checkmark.circle") { session.markAllSeen() }
                     .disabled(attentionCount == 0)
-                Toggle("Sort by Activity", systemImage: "arrow.up.arrow.down", isOn: $sortByActivity)
             }
             Section {
                 Button("Connection Info", systemImage: "antenna.radiowaves.left.and.right") { isShowingConnectionInfo = true }
@@ -485,13 +499,16 @@ struct BlockListView: View {
         .menuOrder(.fixed)
     }
 
-    private var isFiltering: Bool { !query.isEmpty }
+    /// The search text without surrounding white space; empty means no search.
+    private var needle: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var isFiltering: Bool { !needle.isEmpty }
 
     /// The session's windows that pass the search, sorted.
     private func shownWindows(_ item: SessionView) -> [WindowView] {
         let windows = item.windows.filter { window in
             window.layout.blocks.contains { id in session.blocks.first { $0.id == id }.map { isShown($0) } ?? false }
-                || !query.isEmpty && window.label.localizedStandardContains(query)
+                || isFiltering && window.label.localizedStandardContains(needle)
         }
         guard sortByActivity else { return windows }
         return windows.enumerated().sorted { a, b in
@@ -506,8 +523,8 @@ struct BlockListView: View {
 
     /// Passes the search (name, program, directory).
     private func isShown(_ block: BlockInfo) -> Bool {
-        guard !query.isEmpty else { return true }
-        return [block.displayName, block.process, block.pwd].contains { $0.localizedStandardContains(query) }
+        guard isFiltering else { return true }
+        return [block.displayName, block.process, block.pwd].contains { $0.localizedStandardContains(needle) }
     }
 
     /// Creation or layout order, or by what needs the user first: waiting, failed, working,
@@ -546,6 +563,18 @@ struct BlockListView: View {
 
     private var isClosingSession: Binding<Bool> {
         Binding { closingSession != nil } set: { if !$0 { closingSession = nil } }
+    }
+
+    /// Runs the palette's command once no terminal covers the list.
+    private func runPendingCommand() {
+        guard openBlock == nil, let command = pendingCommand else { return }
+        pendingCommand = nil
+        switch command {
+        case .toggleActivity:
+            withAnimation(Motion.moving(Motion.swap)) { onlyActivity.toggle() }
+        case .focusSearch:
+            withAnimation(Motion.morphing(Motion.chrome)) { isSearching = true }
+        }
     }
 
     private func startRename(_ block: BlockInfo) {

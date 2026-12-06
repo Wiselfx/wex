@@ -125,7 +125,7 @@ apply.
 
 Pairing. `wex-server pair [--name NAME]` asks the running server (Unix socket) for its
 tailnet HTTPS address and prints it as a QR code: `wex://add?url=URL&name=NAME`. The iPhone
-camera or the app's Add Server, Scan QR Code reads it; the app asks before saving. The code
+camera or the app's Add Host (in the host list's filter menu), Scan QR Code reads it; the app asks before saving. The code
 holds no credential: admission still applies.
 
 Funnel is never enabled.

@@ -77,6 +77,8 @@ final class TerminalUIView: UIView {
     var onShowPalette: (() -> Void)?
     /// ⌘⇧T.
     var onReopenClosed: (() -> Void)?
+    /// ⌘⇧A, ⌘⇧F: a command for the server list.
+    var onListCommand: ((ListCommand) -> Void)?
     /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.
     var onSwitchBlock: ((BlockSwitch) -> Void)?
     /// ⌘D ⌘⇧D ⌘T ⌘⇧[ ⌘⇧], ⌘⌥ arrows, ⌘⇧↩.
@@ -690,6 +692,8 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "p", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Reopen Closed Terminal"), action: #selector(reopenClosed), input: "t", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Find…"), action: #selector(find(_:)), input: "f", modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Toggle Activity"), action: #selector(toggleActivity), input: "a", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: String(localized: "Focus Search"), action: #selector(focusSearch), input: "f", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "k", modifierFlags: .command, attributes: .hidden),
             UIKeyCommand(title: String(localized: "Jump to Previous Prompt"), action: #selector(previousPrompt), input: UIKeyCommand.inputUpArrow, modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Jump to Next Prompt"), action: #selector(nextPrompt), input: UIKeyCommand.inputDownArrow, modifierFlags: .command),
@@ -721,6 +725,8 @@ final class TerminalUIView: UIView {
 
     @objc private func showPalette() { onShowPalette?() }
     @objc private func reopenClosed() { onReopenClosed?() }
+    @objc private func toggleActivity() { onListCommand?(.toggleActivity) }
+    @objc private func focusSearch() { onListCommand?(.focusSearch) }
     @objc private func previousWindow() { onLayoutCommand?(.previousWindow) }
     @objc private func nextWindow() { onLayoutCommand?(.nextWindow) }
     @objc private func splitRight() { onLayoutCommand?(.splitRight) }

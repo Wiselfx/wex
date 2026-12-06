@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The bottom-bar control that swaps the terminal list for the activity view. Filled and
-/// tinted while on. A long press offers Mark All as Read, how the view groups its rows, and
-/// whether idle programs are listed. The count of what needs the user rides on it.
+/// The eye piece of the glass row: swaps the terminal list for the activity view. Filled and
+/// tinted with the accent while on. A long press offers Mark All as Read, how the view groups
+/// its rows, and whether idle programs are listed. The count of what needs the user is in
+/// its accessibility value only.
 struct ActivityEyeButton: View {
     @Binding var isOn: Bool
     @Binding var grouping: ActivityGrouping
@@ -11,33 +12,26 @@ struct ActivityEyeButton: View {
     let markAllRead: () -> Void
 
     var body: some View {
-        if isOn {
-            button.buttonStyle(.borderedProminent)
-        } else {
-            button.buttonStyle(.automatic)
-        }
-    }
-
-    private var button: some View {
-        Button("Activity", systemImage: isOn ? "eye.fill" : "eye", action: toggle)
-            .labelStyle(.iconOnly)
-            .badge(attentionCount)
-            .accessibilityValue(value)
-            .contextMenu {
-                Button("Mark All as Read", systemImage: "checkmark.circle", action: markAllRead)
-                    .disabled(attentionCount == 0)
-                Section("Group By") {
-                    Picker("Group By", selection: $grouping) {
-                        ForEach(ActivityGrouping.allCases) { option in
-                            Label(option.title, systemImage: option.symbol)
-                                .tag(option)
-                        }
+        GlassCircleButton(
+            "Activity", systemImage: isOn ? "eye.fill" : "eye", isTinted: isOn,
+            shortcut: KeyboardShortcut("a", modifiers: [.command, .shift]), action: toggle
+        )
+        .accessibilityValue(value)
+        .contextMenu {
+            Button("Mark All as Read", systemImage: "checkmark.circle", action: markAllRead)
+                .disabled(attentionCount == 0)
+            Section("Group By") {
+                Picker("Group By", selection: $grouping) {
+                    ForEach(ActivityGrouping.allCases) { option in
+                        Label(option.title, systemImage: option.symbol)
+                            .tag(option)
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
                 }
-                Toggle("Show Idle Processes", systemImage: "moon.zzz", isOn: $showsIdle)
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
+            Toggle("Show Idle Processes", systemImage: "moon.zzz", isOn: $showsIdle)
+        }
     }
 
     private func toggle() {

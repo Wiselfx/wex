@@ -37,6 +37,7 @@ struct TerminalView: UIViewRepresentable {
         view.onSwitchBlock = { [session] in session.onSwitchBlock?($0) }
         view.onShowPalette = { [session] in session.onShowPalette?() }
         view.onReopenClosed = { [session] in session.onReopenClosed?() }
+        view.onListCommand = { [session] in session.onListCommand?($0) }
         view.onLayoutCommand = { [session] in session.onLayoutCommand?($0) }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
         session.observeActivity(view) { [weak view] in

@@ -22,6 +22,12 @@ enum Motion {
         styled(animation)
     }
 
+    /// `animation` for changes that move or resize views and must stay visible without motion:
+    /// under Reduce Motion, a cross-fade in place of `animation`.
+    @MainActor static func morphing(_ animation: Animation) -> Animation? {
+        isReduced ? fading(fade) : styled(animation)
+    }
+
     /// Natural plays everything at this share of Snappy's speed.
     private static let naturalSpeed = 0.75
 
@@ -51,10 +57,15 @@ enum Motion {
     static let fold = Animation.easeInOut(duration: 0.28)
     /// The list swapping between the terminals and the activity view: a soft spring, a small bounce.
     static let swap = Animation.spring(response: 0.5, dampingFraction: 0.85)
+    /// Bar chrome changing shape: pieces entering and leaving a glass row, the search field opening.
+    static let chrome = Animation.spring(response: 0.5, dampingFraction: 0.85)
     /// A one-line status message changing its text.
     static let capsule = Animation.easeInOut(duration: 0.35)
     /// A one-line status message appearing with its row.
     static let reveal = Animation.easeOut(duration: 0.35)
+
+    /// Pause between one piece of a glass row returning and the next.
+    static let chromeStagger = Duration.milliseconds(150)
 
     // Marquee: one line of text wider than its place scrolls once, linearly, then rests.
 
