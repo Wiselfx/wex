@@ -154,7 +154,7 @@ final class TerminalUIView: UIView {
             // No stretching while the bounds animate (keyboard); see `render()`.
             metalLayer.contentsGravity = .topLeft
         }
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        addGestureRecognizer(ClickCountTapRecognizer(target: self, action: #selector(tapped(_:))))
         let twoFingerTap = UITapGestureRecognizer(target: self, action: #selector(twoFingerTapped(_:)))
         twoFingerTap.numberOfTouchesRequired = 2
         addGestureRecognizer(twoFingerTap)

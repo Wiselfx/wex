@@ -71,9 +71,15 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
     }
 
     /// A tap clears a selection, clicks in a program that tracks the mouse, offers a link,
-    /// or brings up the keyboard.
+    /// or brings up the keyboard. A pointer's double click selects a word, a triple click
+    /// the line (across the rows the terminal wrapped it onto).
     @objc func tapped(_ gesture: UITapGestureRecognizer) {
         forgetTyped()
+        if let clicks = gesture as? ClickCountTapRecognizer, clicks.isPointer, clicks.clickCount >= 2,
+           let terminal = mirror?.terminal, !terminal.isMouseTracking {
+            selectByClicks(clicks.clickCount, at: gesture.location(in: self), in: terminal)
+            return
+        }
         if let terminal = mirror?.terminal, terminal.hasSelection {
             terminal.clearSelection()
             editMenu.dismissMenu()
@@ -90,6 +96,23 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             return
         }
         if preferences.opensKeyboardOnTap { becomeFirstResponder() }
+    }
+
+    private func selectByClicks(_ count: Int, at location: CGPoint, in terminal: Terminal) {
+        let cell = cell(at: location)
+        if count == 2 {
+            terminal.selectWord(at: cell)
+        } else {
+            let byY = Dictionary(rows.map { ($0.y, $0) }, uniquingKeysWith: { first, _ in first })
+            var first = cell.row
+            while let above = byY[first - 1], above.wraps { first -= 1 }
+            var last = cell.row
+            while let row = byY[last], row.wraps, byY[last + 1] != nil { last += 1 }
+            let columns = byY[last]?.cells.count ?? 1
+            terminal.select(from: CellPoint(column: 0, row: first), to: CellPoint(column: max(columns - 1, 0), row: last))
+        }
+        contentChanged()
+        selectionFinished()
     }
 
     /// A two-finger tap: a right click in a program that tracks the mouse.
