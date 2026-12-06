@@ -78,6 +78,7 @@ final class TerminalSession {
     @ObservationIgnored private let block: BlockID
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var pendingResize: Task<Void, Never>?
+    @ObservationIgnored private var uploads: [Attachment.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private let keys = try? KeyEncoder()
 
     var mirror: BlockMirror { link.mirror }
@@ -276,7 +277,7 @@ final class TerminalSession {
         }
         attachments += new
         for attachment in new {
-            Task { await upload(attachment.id, in: .composer) }
+            uploads[attachment.id] = Task { await upload(attachment.id, in: .composer) }
         }
     }
 
@@ -290,7 +291,9 @@ final class TerminalSession {
         }
     }
 
+    /// Removes an attachment and stops its upload.
     func removeAttachment(_ id: Attachment.ID) {
+        uploads.removeValue(forKey: id)?.cancel()
         attachments.first { $0.id == id }?.discard()
         attachments.removeAll { $0.id == id }
     }
@@ -307,8 +310,15 @@ final class TerminalSession {
         let done = inserting.filter { item in new.contains { $0.id == item.id } }
         inserting.removeAll { item in new.contains { $0.id == item.id } }
         let paths = done.compactMap(\.path)
-        if !paths.isEmpty { paste(ShellQuote.words(paths)) }
         done.forEach { $0.discard() }
+        // All or nothing, like a drop of files: a partial set of paths would mislead.
+        guard paths.count == new.count else {
+            if new.count > 1 {
+                uploadError = String(localized: "Nothing was inserted: \(new.count - paths.count) of \(new.count) files failed to upload.")
+            }
+            return
+        }
+        paste(ShellQuote.words(paths))
     }
 
     private enum UploadList {
@@ -323,7 +333,10 @@ final class TerminalSession {
             let path = try await server.upload(attachment.file, name: attachment.name, size: attachment.size, for: block) { fraction in
                 Task { @MainActor [weak self] in self?.setState(.uploading(fraction), of: id, in: list, onlyWhileUploading: true) }
             }
+            if list == .composer { uploads[id] = nil }
             setState(.uploaded(path), of: id, in: list)
+        } catch where Task.isCancelled {
+            // Removed by the user; nothing to report.
         } catch {
             setState(.failed(error.localizedDescription), of: id, in: list)
             uploadError = String(localized: "\(attachment.name): \(error.localizedDescription)")
