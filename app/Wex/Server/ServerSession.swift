@@ -14,6 +14,11 @@ final class ServerSession {
     private(set) var state: ConnectionState = .connecting
     /// When a reconnect found the server restarted (its instance changed); cleared by the user.
     var restartedAt: Date?
+    /// When the connection was last lost; nil while connected.
+    private(set) var downSince: Date?
+    /// When the connection last came back after being lost, and how long it was down.
+    private(set) var recoveredAt: Date?
+    private(set) var lastOutage: TimeInterval = 0
     /// Round trips, losses and the network path, for Connection Info.
     private(set) var diagnostics = ConnectionDiagnostics()
     @ObservationIgnored private var instance: String?
@@ -96,6 +101,7 @@ final class ServerSession {
             }
             failures = reached ? 1 : failures + 1
             state = .reconnecting(attempt: failures, reason: isOnline ? reason : String(localized: "No network connection"))
+            if downSince == nil { downSince = .now }
             await pause(.milliseconds(min(250 << min(failures - 1, 5), 5_000)) * Double.random(in: 0.8...1.0))
         }
         stopForwarding()
@@ -186,6 +192,11 @@ final class ServerSession {
             }
             try await refresh()
             state = .connected(hostname: hello.hostname)
+            if let downSince {
+                lastOutage = Date.now.timeIntervalSince(downSince)
+                recoveredAt = .now
+                self.downSince = nil
+            }
             diagnostics.connectedSince = .now
             diagnostics.serverVersion = hello.server.version
             diagnostics.apiRevision = hello.apiRevision

@@ -293,6 +293,7 @@ struct TerminalScreen: View {
         ) { shown in
             session = shown
             shown.onShowPalette = { openPalette() }
+            shown.onShowConnectionInfo = { showsConnectionInfo = true }
             shown.onReopenClosed = { Task { await reopenClosed() } }
             shown.onLayoutCommand = { run($0) }
         } onSwitch: { request, hadKeyboard in

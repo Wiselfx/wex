@@ -206,22 +206,14 @@ struct TerminalPage: View {
             ProgressView()
                 .padding()
         case .live:
-            EmptyView()
+            // "Back after" once the server link returns.
+            ConnectionStrip(server: server, isStreamDown: false) { session.onShowConnectionInfo?() }
+                .padding()
         case .reconnecting:
             // Shown only if the stream stays down a moment, so a quick reconnect doesn't flash.
             DelayedAppearance(delay: .milliseconds(800)) {
-                Button {
-                    server.reconnectNow()
-                    session.resume()
-                } label: {
-                    notice(
-                        server.isOnline ? "Reconnecting… Tap to retry now" : "No network. Reconnects when it returns",
-                        systemImage: server.isOnline ? "arrow.clockwise" : "wifi.slash"
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(!server.isOnline)
-                .accessibilityHint(server.isOnline ? "Retries the connection now." : "")
+                ConnectionStrip(server: server, isStreamDown: true) { session.onShowConnectionInfo?() }
+                    .padding()
             }
         case let .exited(code):
             notice("Exited with code \(code)", systemImage: "stop.circle")
@@ -232,8 +224,10 @@ struct TerminalPage: View {
 
     private func notice(_ text: LocalizedStringKey, systemImage: String) -> some View {
         Label(text, systemImage: systemImage)
-            .padding(8)
-            .background(.regularMaterial, in: .capsule)
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .glassEffect(.regular, in: .capsule)
             .padding()
     }
 }

@@ -79,6 +79,8 @@ final class TerminalSession {
     @ObservationIgnored var onReopenClosed: (() -> Void)?
     /// The command palette was asked for (set by the screen).
     @ObservationIgnored var onShowPalette: (() -> Void)?
+    /// Opens the server's Connection Info.
+    @ObservationIgnored var onShowConnectionInfo: (() -> Void)?
     /// Another block was asked for (set by the screen).
     @ObservationIgnored var onSwitchBlock: ((BlockSwitch) -> Void)?
     /// A window or pane key (set by the screen).

@@ -42,6 +42,8 @@ enum Motion {
     static let list = Animation.spring(response: 0.3, dampingFraction: 1)
     /// A floating control (the composer) growing in where it stands: a small bounce.
     static let pop = Animation.spring(duration: 0.32, bounce: 0.2)
+    /// Status notices arriving, changing and leaving.
+    static let notice = Animation.spring(response: 0.5, dampingFraction: 0.85)
     /// A group of rows folding open or shut, its chevron turning with it.
     static let fold = Animation.easeInOut(duration: 0.28)
 }

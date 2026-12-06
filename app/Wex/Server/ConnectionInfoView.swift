@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A server connection's state and measurements: round trips (pinged every second while
 /// shown), how long the link has held, losses and the last failure, the network path, the
-/// server's software, and forwarded ports.
+/// server's software, and forwarded ports. While the link is down, Reconnect Now skips
+/// the wait.
 struct ConnectionInfoView: View {
     let session: ServerSession
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +21,13 @@ struct ConnectionInfoView: View {
                         }
                     }
                     LabeledContent("Network", value: diagnostics.path)
+                    if session.downSince != nil {
+                        Button("Reconnect Now", systemImage: "arrow.clockwise") {
+                            session.reconnectNow()
+                            session.terminals.resume()
+                        }
+                        .disabled(!session.isOnline)
+                    }
                 }
                 Section {
                     LabeledContent("Latest", value: format(diagnostics.latest))
