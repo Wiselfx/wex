@@ -1,12 +1,13 @@
 import SwiftUI
 import WexProtocol
 
-/// The windows of the shown pane's session as tabs, then New Window and the shown window's
-/// layout in miniature, which steps to the next pane.
+/// The windows of the shown pane's session as tabs, then New Window and, when panes show
+/// one at a time, the shown window's layout in miniature, which steps to the next pane.
 struct WindowStrip: View {
     let session: SessionView
     let window: WindowView
     let current: BlockID
+    var showsMinimap = true
     let selectWindow: (WindowView) -> Void
     let newWindow: () -> Void
     let renameWindow: (WindowView) -> Void
@@ -32,7 +33,7 @@ struct WindowStrip: View {
             Button("New Window", systemImage: "plus", action: newWindow)
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
-            if paneCount > 1 {
+            if showsMinimap, paneCount > 1 {
                 Button(action: nextPane) {
                     LayoutMinimap(layout: window.layout, current: current)
                         .frame(width: 30, height: 20)

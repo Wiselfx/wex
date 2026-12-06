@@ -8,11 +8,15 @@ struct TerminalView: UIViewRepresentable {
     let settings: TerminalSettings
     var bottomInset: CGFloat = 0
     let theme: TerminalTheme
+    /// Takes keyboard focus on appearing; off for canvas panes beside the focused one.
+    var takesFocus = true
 
     func makeUIView(context: Context) -> TerminalContainerView {
         let container = TerminalContainerView()
         let view = container.terminal
         view.mirror = session.mirror
+        view.takesFocusOnAppear = takesFocus
+        view.onTouchDown = { [session] in session.onTouched?() }
         view.onText = { [session] in session.type($0) }
         view.onKey = { [session] in session.press($0) }
         view.onGridSize = { [session] in session.gridChanged(to: $0) }
@@ -43,6 +47,7 @@ struct TerminalView: UIViewRepresentable {
     }
 
     func updateUIView(_ container: TerminalContainerView, context: Context) {
+        container.terminal.takesFocusOnAppear = takesFocus
         container.terminal.font = settings.font
         container.terminal.preferences = settings.preferences
         container.bottomInset = bottomInset

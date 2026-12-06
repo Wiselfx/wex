@@ -61,6 +61,8 @@ final class TerminalSession {
     @ObservationIgnored var onSwitchBlock: ((BlockSwitch) -> Void)?
     /// A window or pane key (set by the screen).
     @ObservationIgnored var onLayoutCommand: ((LayoutCommand) -> Void)?
+    /// A touch began on the terminal (set by the page; a canvas pane takes focus).
+    @ObservationIgnored var onTouched: (() -> Void)?
 
     @ObservationIgnored private let link: BlockLink
     @ObservationIgnored private let server: ServerSession

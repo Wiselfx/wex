@@ -4,7 +4,8 @@ import SwiftUI
 import WexProtocol
 
 /// One block's terminal, composer and toolbar. ``TerminalScreen`` swaps pages when the
-/// block changes.
+/// block changes; a split canvas shows several, and only the active one has the toolbar
+/// and takes the keyboard.
 struct TerminalPage: View {
     @State private var session: TerminalSession
     @Environment(\.scenePhase) private var scenePhase
@@ -18,11 +19,14 @@ struct TerminalPage: View {
     private let server: ServerSession
 
     private let opensKeyboard: Bool
+    private let isActive: Bool
+    private let onTouch: (() -> Void)?
     private let onSwitch: (BlockSwitch, _ hadKeyboard: Bool) -> Void
     private let onShown: (TerminalSession) -> Void
 
     init(
-        server: ServerSession, block: BlockInfo, opensKeyboard: Bool,
+        server: ServerSession, block: BlockInfo, opensKeyboard: Bool, isActive: Bool = true,
+        onTouch: (() -> Void)? = nil,
         onShown: @escaping (TerminalSession) -> Void,
         onSwitch: @escaping (BlockSwitch, Bool) -> Void
     ) {
@@ -30,6 +34,8 @@ struct TerminalPage: View {
         self.block = block
         self.server = server
         self.opensKeyboard = opensKeyboard
+        self.isActive = isActive
+        self.onTouch = onTouch
         self.onSwitch = onSwitch
         _session = State(initialValue: TerminalSession(server: server, block: block.id))
     }
@@ -41,7 +47,8 @@ struct TerminalPage: View {
             TerminalView(
                 session: session, settings: settings,
                 bottomInset: session.isComposing ? composerHeight : 0,
-                theme: theme
+                theme: theme,
+                takesFocus: isActive
             )
                 .ignoresSafeArea(.keyboard)
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -62,43 +69,9 @@ struct TerminalPage: View {
         }
         .animation(.smooth(duration: 0.25), value: session.isComposing)
         .background(Color(theme.background))
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Compose", systemImage: "square.and.pencil") { session.isComposing.toggle() }
-                Button("Show Keyboard", systemImage: "keyboard") {
-                    session.isComposing = false
-                    session.showKeyboard?()
-                }
-                Menu("More", systemImage: "ellipsis") {
-                    Section {
-                        Button("Insert Photo…", systemImage: "photo") { session.insertSource = .photos }
-                        Button("Insert File…", systemImage: "doc") { session.insertSource = .files }
-                    }
-                    .menuActionDismissBehavior(.enabled)
-                    Section {
-                        Button("Find…", systemImage: "magnifyingglass") { session.perform?(.find) }
-                    }
-                    .menuActionDismissBehavior(.enabled)
-                    if !block.ports.isEmpty {
-                        Section("Ports") {
-                            ForEach(block.ports, id: \.self) { port in
-                                Button("Open Port \(String(port))", systemImage: "globe") { openPort(port) }
-                            }
-                        }
-                        .menuActionDismissBehavior(.enabled)
-                    }
-                    Section {
-                        Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
-                        Button("Next Prompt", systemImage: "chevron.down") { session.perform?(.nextPrompt) }
-                    }
-                    Section {
-                        Button("Scroll to Top", systemImage: "arrow.up.to.line") { session.perform?(.top) }
-                        Button("Scroll to Bottom", systemImage: "arrow.down.to.line") { session.perform?(.bottom) }
-                    }
-                }
-                .menuActionDismissBehavior(.disabled)
+            if isActive {
+                toolbarItems
             }
         }
         .attachmentPickers(source: $session.insertSource) { attachments in
@@ -128,17 +101,22 @@ struct TerminalPage: View {
         }
         .quickLookPreview($session.preview)
         .onAppear {
-            server.shownBlock = block.id
             session.onSwitchBlock = { [session] request in onSwitch(request, session.hasKeyboard?() ?? false) }
             session.onOpenPort = { port in openPort(port) }
-            onShown(session)
+            session.onTouched = onTouch
+            if isActive { activate() }
         }
         .task {
             // Keeps the keyboard up across a block switch, and on return to a terminal left
             // with it up.
-            if opensKeyboard || settings.keepsKeyboardOpen && server.keyboardBlocks.contains(block.id) {
+            if isActive, opensKeyboard || settings.keepsKeyboardOpen && server.keyboardBlocks.contains(block.id) {
                 session.showKeyboard?()
             }
+        }
+        .onChange(of: isActive) { _, active in
+            guard active else { return }
+            activate()
+            if opensKeyboard { session.showKeyboard?() }
         }
         .onDisappear {
             if server.shownBlock == block.id { server.shownBlock = nil }
@@ -152,10 +130,48 @@ struct TerminalPage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 session.resume()
-                if settings.keepsKeyboardOpen, session.wantsKeyboard, session.hasKeyboard?() == false {
+                if isActive, settings.keepsKeyboardOpen, session.wantsKeyboard, session.hasKeyboard?() == false {
                     session.showKeyboard?()
                 }
             }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("Compose", systemImage: "square.and.pencil") { session.isComposing.toggle() }
+            Button("Show Keyboard", systemImage: "keyboard") {
+                session.isComposing = false
+                session.showKeyboard?()
+            }
+            Menu("More", systemImage: "ellipsis") {
+                Section {
+                    Button("Insert Photo…", systemImage: "photo") { session.insertSource = .photos }
+                    Button("Insert File…", systemImage: "doc") { session.insertSource = .files }
+                }
+                .menuActionDismissBehavior(.enabled)
+                Section {
+                    Button("Find…", systemImage: "magnifyingglass") { session.perform?(.find) }
+                }
+                .menuActionDismissBehavior(.enabled)
+                if !block.ports.isEmpty {
+                    Section("Ports") {
+                        ForEach(block.ports, id: \.self) { port in
+                            Button("Open Port \(String(port))", systemImage: "globe") { openPort(port) }
+                        }
+                    }
+                    .menuActionDismissBehavior(.enabled)
+                }
+                Section {
+                    Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
+                    Button("Next Prompt", systemImage: "chevron.down") { session.perform?(.nextPrompt) }
+                }
+                Section {
+                    Button("Scroll to Top", systemImage: "arrow.up.to.line") { session.perform?(.top) }
+                    Button("Scroll to Bottom", systemImage: "arrow.down.to.line") { session.perform?(.bottom) }
+                }
+            }
+            .menuActionDismissBehavior(.disabled)
         }
     }
 
@@ -190,10 +206,10 @@ struct TerminalPage: View {
         Binding { session.uploadError != nil } set: { if !$0 { session.uploadError = nil } }
     }
 
-    /// The block's current name, title or program.
-    private var title: String {
-        let name = (server.blocks.first { $0.id == block.id } ?? block).displayName
-        return name.isEmpty ? String(localized: "Terminal") : name
+    /// The page became the one that acts: toolbar, palette and notifications.
+    private func activate() {
+        server.shownBlock = block.id
+        onShown(session)
     }
 
     private var theme: TerminalTheme { settings.theme(dark: colorScheme == .dark) }

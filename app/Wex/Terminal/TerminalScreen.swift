@@ -8,9 +8,12 @@ import WexProtocol
 ///
 /// A block in a session window switches among that window's panes, in layout order; the
 /// window strip above switches windows. A detached block switches among detached blocks.
+/// On a wide screen a window's panes show side by side in a ``PaneCanvas``; the shown
+/// block is the focused pane.
 struct TerminalScreen: View {
     private let server: ServerSession
     @Environment(TerminalSettings.self) private var settings
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
     @State private var blockID: BlockID
     @State private var forward = true
@@ -37,24 +40,35 @@ struct TerminalScreen: View {
 
     var body: some View {
         ZStack {
-            TerminalPage(server: server, block: block, opensKeyboard: opensKeyboard) { shown in
-                session = shown
-                shown.onShowPalette = { showsPalette = true }
-                shown.onReopenClosed = { Task { await reopenClosed() } }
-                shown.onLayoutCommand = { run($0) }
-            } onSwitch: { request, hadKeyboard in
-                switchBlock(request, keepingKeyboard: hadKeyboard)
+            if let canvas {
+                PaneCanvas(window: canvas.window, focused: blockID, title: name(of:)) { action in
+                    perform(action)
+                } resize: { divider, ratio in
+                    await resize(divider, to: ratio, in: canvas.session.id)
+                } pane: { id in
+                    if let info = server.blocks.first(where: { $0.id == id }) ?? (id == initial.id ? initial : nil) {
+                        page(info, isActive: id == blockID)
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .id(canvas.window.id)
+                .transition(slide)
+            } else {
+                page(block, isActive: true)
+                    .id(blockID)
+                    .transition(slide)
             }
-            .id(blockID)
-            .transition(.asymmetric(
-                insertion: .move(edge: forward ? .trailing : .leading),
-                removal: .move(edge: forward ? .leading : .trailing)
-            ))
         }
         .clipped()
+        .navigationTitle(name(of: blockID))
+        .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let place, place.session.windows.count > 1 || place.window.layout.blocks.count > 1 {
-                WindowStrip(session: place.session, window: place.window, current: blockID) { window in
+            if let place, place.session.windows.count > 1 || canvas == nil && place.window.layout.blocks.count > 1 {
+                WindowStrip(
+                    session: place.session, window: place.window, current: blockID, showsMinimap: canvas == nil
+                ) { window in
                     show(window.focusedBlock, keepingKeyboard: hasKeyboard)
                 } newWindow: {
                     Task { await newWindow() }
@@ -134,6 +148,35 @@ struct TerminalScreen: View {
 
     private var block: BlockInfo {
         server.blocks.first { $0.id == blockID } ?? initial
+    }
+
+    /// The shown block's window when its panes show side by side: wide screens only.
+    private var canvas: (session: SessionView, window: WindowView)? {
+        sizeClass == .regular ? place : nil
+    }
+
+    private var slide: AnyTransition {
+        .asymmetric(
+            insertion: .move(edge: forward ? .trailing : .leading),
+            removal: .move(edge: forward ? .leading : .trailing)
+        )
+    }
+
+    /// One block's page; in a canvas only the focused pane's page is active.
+    private func page(_ info: BlockInfo, isActive: Bool) -> some View {
+        TerminalPage(
+            server: server, block: info, opensKeyboard: opensKeyboard, isActive: isActive,
+            onTouch: { [id = info.id] in
+                if id != blockID { show(id, keepingKeyboard: hasKeyboard) }
+            }
+        ) { shown in
+            session = shown
+            shown.onShowPalette = { showsPalette = true }
+            shown.onReopenClosed = { Task { await reopenClosed() } }
+            shown.onLayoutCommand = { run($0) }
+        } onSwitch: { request, hadKeyboard in
+            switchBlock(request, keepingKeyboard: hadKeyboard)
+        }
     }
 
     /// The session and window showing the block; nil when detached.
@@ -248,9 +291,30 @@ struct TerminalScreen: View {
                     Task { await closeWindow(place.window) }
                 },
                 PaletteCommand(id: "pane.detach", title: String(localized: "Detach Pane"), symbol: "rectangle.portrait.and.arrow.right", keywords: ["move", "out", "window"]) {
-                    Task { await detach() }
+                    Task { await detach(blockID) }
                 },
             ], at: 1)
+            if place.window.layout.blocks.count > 1 {
+                if canvas != nil {
+                    list.insert(
+                        PaletteCommand(id: "pane.zoom", title: place.window.zoomedBlock == nil ? String(localized: "Zoom Pane") : String(localized: "Restore Layout"), symbol: "arrow.up.left.and.arrow.down.right", shortcut: "⌘⇧↩", keywords: ["maximize", "fullscreen", "unzoom"]) {
+                            run(.toggleZoom)
+                        },
+                        at: 1
+                    )
+                }
+                let moves: [(FocusDirection, String, String, String)] = [
+                    (.left, String(localized: "Pane on the Left"), "arrow.left.square", "⌘⌥←"),
+                    (.right, String(localized: "Pane on the Right"), "arrow.right.square", "⌘⌥→"),
+                    (.up, String(localized: "Pane Above"), "arrow.up.square", "⌘⌥↑"),
+                    (.down, String(localized: "Pane Below"), "arrow.down.square", "⌘⌥↓"),
+                ]
+                for (direction, title, symbol, shortcut) in moves where place.window.layout.neighbour(of: blockID, toward: direction) != nil {
+                    list.append(PaletteCommand(id: "pane.focus.\(direction.rawValue)", title: title, symbol: symbol, shortcut: shortcut, keywords: ["focus", "pane", "move", "go"]) {
+                        run(.focus(direction))
+                    })
+                }
+            }
             if place.session.windows.count > 1 {
                 list.insert(contentsOf: [
                     PaletteCommand(id: "window.previous", title: String(localized: "Previous Window"), symbol: "chevron.left.2", shortcut: "⌘⇧[", keywords: ["tab", "switch"]) {
@@ -322,6 +386,56 @@ struct TerminalScreen: View {
             }
         case .previousWindow: stepWindow(-1)
         case .nextWindow: stepWindow(1)
+        case .focus(let direction):
+            guard let next = place?.window.layout.neighbour(of: blockID, toward: direction) else { return }
+            show(next, keepingKeyboard: hasKeyboard)
+        case .toggleZoom:
+            guard canvas != nil, place?.window.layout.blocks.count ?? 0 > 1 else { return }
+            Task { await toggleZoom(blockID) }
+        }
+    }
+
+    private func perform(_ action: PaneAction) {
+        switch action {
+        case .focus(let id): show(id, keepingKeyboard: hasKeyboard)
+        case .split(let id, let direction): Task { await split(direction, from: id) }
+        case .toggleZoom(let id): Task { await toggleZoom(id) }
+        case .detach(let id): Task { await detach(id) }
+        case .close(let id): Task { await close(id) }
+        case .drop(let dragged, let target, let zone): Task { await drop(dragged, onto: target, zone) }
+        }
+    }
+
+    private func toggleZoom(_ id: BlockID) async {
+        do {
+            try await server.zoom(id)
+            show(id, keepingKeyboard: hasKeyboard)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func resize(_ divider: LayoutDivider, to ratio: Double, in session: SessionID) async {
+        do {
+            try await server.resize(divider, to: ratio, in: session)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// The center swaps the two panes; an edge moves the dragged pane beside the target.
+    private func drop(_ dragged: BlockID, onto target: BlockID, _ zone: PaneDropZone) async {
+        do {
+            switch zone {
+            case .swap: try await server.swap(dragged, with: target)
+            case .left: try await server.move(dragged, beside: target, .horizontal, side: .before)
+            case .right: try await server.move(dragged, beside: target, .horizontal, side: .after)
+            case .top: try await server.move(dragged, beside: target, .vertical, side: .before)
+            case .bottom: try await server.move(dragged, beside: target, .vertical, side: .after)
+            }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        } catch {
+            actionError = error.localizedDescription
         }
     }
 
@@ -338,10 +452,10 @@ struct TerminalScreen: View {
         show(target.focusedBlock, keepingKeyboard: hasKeyboard)
     }
 
-    private func split(_ direction: SplitDirection) async {
+    private func split(_ direction: SplitDirection, from id: BlockID? = nil) async {
         guard place != nil else { return }
         do {
-            let created = try await server.split(blockID, direction)
+            let created = try await server.split(id ?? blockID, direction)
             show(created.id, keepingKeyboard: hasKeyboard)
         } catch {
             actionError = error.localizedDescription
@@ -392,10 +506,11 @@ struct TerminalScreen: View {
         }
     }
 
-    /// Takes the pane out of its window; the screen stays on it, now detached.
-    private func detach() async {
+    /// Takes the pane out of its window. The screen stays on the shown block, detached
+    /// when it was the one.
+    private func detach(_ id: BlockID) async {
         do {
-            try await server.detach(blockID)
+            try await server.detach(id)
         } catch {
             actionError = error.localizedDescription
         }
@@ -434,11 +549,19 @@ struct TerminalScreen: View {
         }
     }
 
-    /// Closes the block and shows its neighbour, or leaves when it was the last.
-    /// Closes the block and shows its neighbour: the next pane, else the next window's
-    /// focused pane, else the next detached block. Leaves when nothing is left.
-    private func close() async {
-        let closing = blockID
+    /// Closes a block. Closing the shown one shows its neighbour: the next pane, else the
+    /// next window's focused pane, else the next detached block; leaves when nothing is
+    /// left.
+    private func close(_ id: BlockID? = nil) async {
+        let closing = id ?? blockID
+        guard closing == blockID else {
+            do {
+                try await server.closeBlock(closing)
+            } catch {
+                actionError = error.localizedDescription
+            }
+            return
+        }
         let ids = switchIDs
         var neighbour = ids.count > 1 ? ids[((ids.firstIndex(of: closing) ?? 0) + 1) % ids.count] : nil
         if neighbour == nil, let place, place.session.windows.count > 1,

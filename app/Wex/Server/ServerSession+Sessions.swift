@@ -57,6 +57,52 @@ extension ServerSession {
         )
     }
 
+    /// Zooms `block` to fill its window, or restores the layout; nil switches.
+    func zoom(_ block: BlockID, _ zoom: Bool? = nil) async throws {
+        guard let place = self.place(of: block) else { return }
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionZoomBlock(ZoomBlock(session: place.session.id, block: block, zoom: zoom)), returning: EmptyResult.self
+        )
+        try await reloadSession(place.session.id)
+    }
+
+    /// Sets a divider's split ratio.
+    func resize(_ divider: LayoutDivider, to ratio: Double, in session: SessionID) async throws {
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionResizePane(ResizePane(
+                session: session, direction: divider.direction,
+                beforeBlock: divider.beforeBlock, afterBlock: divider.afterBlock, ratio: ratio
+            )),
+            returning: EmptyResult.self
+        )
+        try await reloadSession(session)
+    }
+
+    /// Swaps two panes' places.
+    func swap(_ block: BlockID, with other: BlockID) async throws {
+        guard let place = self.place(of: other) else { return }
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionSwapBlocks(SwapBlocks(session: place.session.id, block: block, otherBlock: other)), returning: EmptyResult.self
+        )
+        try await reloadSession(place.session.id)
+    }
+
+    /// Moves `block`, from any window or detached, beside `anchor`.
+    func move(_ block: BlockID, beside anchor: BlockID, _ direction: SplitDirection, side: SplitSide) async throws {
+        guard let place = self.place(of: anchor) else { return }
+        let from = self.place(of: block)?.session.id
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionMoveBlock(MoveBlock(session: place.session.id, block: block, anchor: anchor, direction: direction, side: side)),
+            returning: EmptyResult.self
+        )
+        try await reloadSession(place.session.id)
+        if let from, from != place.session.id { try await reloadSession(from) }
+    }
+
     /// Closes the window and its blocks.
     func closeWindow(_ window: WindowID, in session: SessionID) async throws {
         let control = try requireControl()

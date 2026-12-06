@@ -1,3 +1,5 @@
+import WexProtocol
+
 /// Window and pane keys of the terminal view, run by the screen.
 enum LayoutCommand {
     /// ⌘D: a shell to the right of the shown pane.
@@ -10,4 +12,8 @@ enum LayoutCommand {
     case previousWindow
     /// ⌘⇧]: the next window; the next terminal for a detached block.
     case nextWindow
+    /// ⌘⌥ arrow: the pane in that direction.
+    case focus(FocusDirection)
+    /// ⌘⇧↩: the shown pane fills its window, or the layout returns.
+    case toggleZoom
 }

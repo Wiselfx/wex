@@ -66,8 +66,12 @@ final class TerminalUIView: UIView {
     var onReopenClosed: (() -> Void)?
     /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.
     var onSwitchBlock: ((BlockSwitch) -> Void)?
-    /// ⌘D ⌘⇧D ⌘T ⌘⇧[ ⌘⇧].
+    /// ⌘D ⌘⇧D ⌘T ⌘⇧[ ⌘⇧], ⌘⌥ arrows, ⌘⇧↩.
     var onLayoutCommand: ((LayoutCommand) -> Void)?
+    /// A touch or click began anywhere on the terminal (a pane takes focus).
+    var onTouchDown: (() -> Void)?
+    /// Takes keyboard focus on entering a window. Off for panes beside the focused one.
+    var takesFocusOnAppear = true
     private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
     private var pinchStartSize: CGFloat?
     /// Space kept around the grid, in points. Leftover width is split evenly.
@@ -145,6 +149,7 @@ final class TerminalUIView: UIView {
         addGestureRecognizer(twoFingerTap)
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(selectText(_:))))
         addGestureRecognizer(pinch)
+        addGestureRecognizer(TouchDownRecognizer { [weak self] in self?.onTouchDown?() })
         for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
             let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
             swipe.direction = direction
@@ -194,7 +199,7 @@ final class TerminalUIView: UIView {
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
-        becomeFirstResponder()
+        if takesFocusOnAppear { becomeFirstResponder() }
         cursorAppearanceChanged()
     }
 
@@ -556,6 +561,11 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Split Right"), action: #selector(splitRight), input: "d", modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Split Down"), action: #selector(splitDown), input: "d", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "New Window"), action: #selector(newWindow), input: "t", modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Pane on the Left"), action: #selector(focusLeft), input: UIKeyCommand.inputLeftArrow, modifierFlags: [.command, .alternate]),
+            UIKeyCommand(title: String(localized: "Pane on the Right"), action: #selector(focusRight), input: UIKeyCommand.inputRightArrow, modifierFlags: [.command, .alternate]),
+            UIKeyCommand(title: String(localized: "Pane Above"), action: #selector(focusUp), input: UIKeyCommand.inputUpArrow, modifierFlags: [.command, .alternate]),
+            UIKeyCommand(title: String(localized: "Pane Below"), action: #selector(focusDown), input: UIKeyCommand.inputDownArrow, modifierFlags: [.command, .alternate]),
+            UIKeyCommand(title: String(localized: "Zoom Pane"), action: #selector(toggleZoom), input: "\r", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "p", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Reopen Closed Terminal"), action: #selector(reopenClosed), input: "t", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Find…"), action: #selector(find(_:)), input: "f", modifierFlags: .command),
@@ -595,6 +605,11 @@ final class TerminalUIView: UIView {
     @objc private func splitRight() { onLayoutCommand?(.splitRight) }
     @objc private func splitDown() { onLayoutCommand?(.splitDown) }
     @objc private func newWindow() { onLayoutCommand?(.newWindow) }
+    @objc private func focusLeft() { onLayoutCommand?(.focus(.left)) }
+    @objc private func focusRight() { onLayoutCommand?(.focus(.right)) }
+    @objc private func focusUp() { onLayoutCommand?(.focus(.up)) }
+    @objc private func focusDown() { onLayoutCommand?(.focus(.down)) }
+    @objc private func toggleZoom() { onLayoutCommand?(.toggleZoom) }
     @objc private func previousPrompt() { jumpToPrompt(-1) }
     @objc private func nextPrompt() { jumpToPrompt(1) }
     @objc private func pageUp() { scrollHistory(byRows: -pageRows) }
