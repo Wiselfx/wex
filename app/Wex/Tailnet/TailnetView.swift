@@ -6,6 +6,7 @@ struct TailnetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var hostname = ""
     @State private var controlURL = ""
+    @State private var isConfirmingSignOut = false
 
     var body: some View {
         NavigationStack {
@@ -16,6 +17,13 @@ struct TailnetView: View {
                     Text("In-app Tailscale node. Hosts marked tailnet connect through it. No VPN profile.")
                 }
                 actions
+                if tailnet.state.isRunning || tailnet.state == .needsApproval {
+                    Section {
+                        Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
+                    } footer: {
+                        Text("Signing out removes this device's keys; the next start asks for a login.")
+                    }
+                }
                 Section {
                     TextField("Device Name", text: $hostname)
                         .textInputAutocapitalization(.never)
@@ -33,6 +41,16 @@ struct TailnetView: View {
                 } footer: {
                     Text(nodeFooter)
                 }
+            }
+            .confirmationDialog("Sign out of the tailnet?", isPresented: $isConfirmingSignOut, titleVisibility: .visible) {
+                Button("Sign Out", role: .destructive) {
+                    Task {
+                        await tailnet.stop()
+                        tailnet.forgetLogin()
+                    }
+                }
+            } message: {
+                Text("Servers reached through the tailnet disconnect until the device logs in again.")
             }
             .onAppear {
                 hostname = tailnet.hostname

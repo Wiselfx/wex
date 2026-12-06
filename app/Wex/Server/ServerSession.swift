@@ -235,9 +235,14 @@ final class ServerSession {
 
     private func networkChanged(online: Bool) {
         guard online != isOnline else { return }
-        if online, case .halted = state { return }
         isOnline = online
-        if online { reconnectNow() }
+        if case .halted = state { return }
+        guard online else { return }
+        // Every server hears the network return at once; a short random wait spreads them.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int.random(in: 0...300)))
+            self?.reconnectNow()
+        }
     }
 
     private func pause(_ delay: Duration) async {
