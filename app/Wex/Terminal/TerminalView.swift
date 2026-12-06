@@ -39,7 +39,11 @@ struct TerminalView: UIViewRepresentable {
         view.onReopenClosed = { [session] in session.onReopenClosed?() }
         view.onLayoutCommand = { [session] in session.onLayoutCommand?($0) }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
-        session.onActivity = { [weak view] in view?.outputChanged() }
+        session.observeActivity(view) { [weak view] in
+            guard let view else { return false }
+            view.outputChanged()
+            return true
+        }
         // Deferred: the view can report while SwiftUI updates it.
         view.onScrolledBack = { [session] value in Task { @MainActor in session.isScrolledBack = value } }
         session.scrollToLive = { [weak view] in view?.scrollToLive() }

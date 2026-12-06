@@ -45,8 +45,18 @@ final class TerminalSession {
     /// A server port's page to show in the app.
     var forwardedPage: ForwardedPage?
     @ObservationIgnored private var download: Task<Void, Never>?
-    /// Called when frames change the mirror, so the view can wake its display link.
-    @ObservationIgnored var onActivity: (() -> Void)?
+    /// Views to wake when frames change the mirror: every window showing this terminal.
+    /// Each returns false once its view is gone, and is then dropped.
+    @ObservationIgnored private var activityObservers: [ObjectIdentifier: () -> Bool] = [:]
+
+    /// Calls `wake` whenever frames change the mirror, until it returns false.
+    func observeActivity(_ owner: AnyObject, wake: @escaping () -> Bool) {
+        activityObservers[ObjectIdentifier(owner)] = wake
+    }
+
+    private func onActivity() {
+        activityObservers = activityObservers.filter { $0.value() }
+    }
     /// The terminal shows history well above live output.
     var isScrolledBack = false
     /// Returns the terminal to live output.
@@ -94,7 +104,7 @@ final class TerminalSession {
             try await server.attach(block, size: size)
         }
         link.onStateChange = { [weak self] in self?.state = $0 }
-        link.onChanges = { [weak self] _ in self?.onActivity?() }
+        link.onChanges = { [weak self] _ in self?.onActivity() }
     }
 
     /// Downloads the file a link names (relative paths: the block's working directory) and
@@ -382,7 +392,7 @@ final class TerminalSession {
         // Typing returns to live output, as in Ghostty.
         if let terminal = mirror.terminal, !terminal.scrollbar.isAtBottom {
             terminal.scrollViewport(.bottom)
-            onActivity?()
+            onActivity()
         }
         link.send(bytes)
     }
