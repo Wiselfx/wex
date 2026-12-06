@@ -3,6 +3,13 @@ struct PaletteCommand: Identifiable {
     enum Page: Hashable {
         case themes
         case forwardPort
+
+        var title: String {
+            switch self {
+            case .themes: String(localized: "Theme")
+            case .forwardPort: String(localized: "Forward Port")
+            }
+        }
     }
 
     /// Stable, for the recent list.

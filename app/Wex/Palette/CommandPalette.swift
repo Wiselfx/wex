@@ -9,6 +9,10 @@ import WexProtocol
 /// Return runs it. A chosen command goes
 /// to `chose` as the palette closes; the presenter runs it once the card is gone, so a
 /// command may present UI of its own.
+///
+/// Commands with a page (themes, port forwarding) open it in the card, with a back button.
+/// The card sits inside the app's navigation stack, so it keeps its own page state rather
+/// than a nested `NavigationStack`, which would reset the outer one.
 struct CommandPalette: View {
     let blocks: [BlockInfo]
     let current: BlockID
@@ -27,55 +31,88 @@ struct CommandPalette: View {
     @FocusState private var isSearching: Bool
     /// The lit row, in display order: Return runs it; the arrow keys move it.
     @State private var selection = 0
-    @State private var path: [PaletteCommand.Page] = []
+    /// The open page; nil: search and results.
+    @State private var page: PaletteCommand.Page?
     @AppStorage("palette.recent") private var recentIDs = ""
     private static let recentCount = 4
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollViewReader { proxy in
-                List {
-                    if query.isEmpty {
-                        if !recent.isEmpty {
-                            Section("Recent") { rows(recent.map(Result.command), from: 0) }
-                        }
-                        if blocks.count > 1 {
-                            Section("Terminals") { rows(blocks.map(Result.block), from: recent.count) }
-                        }
-                        Section("Commands") { rows(commands.map(Result.command), from: recent.count + terminalRows.count) }
-                    } else {
-                        rows(results, from: 0)
-                    }
-                }
-                .onChange(of: selection) { _, row in
-                    withAnimation(Motion.moving(Motion.state)) { proxy.scrollTo(row) }
-                }
-            }
-            .overlay {
-                if !query.isEmpty, results.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .safeAreaInset(edge: .top, spacing: 0) { header }
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: PaletteCommand.Page.self) { page in
-                Group {
-                    switch page {
-                    case .themes: ThemePalettePage()
-                    case .forwardPort:
-                        ForwardPortPage(suggested: listening) { port, host in
-                            guard let command = portCommand?(port, host) else { return }
-                            chose(command)
-                            close()
-                        }
-                    }
-                }
-                .toolbar(.visible, for: .navigationBar)
+        Group {
+            if let page {
+                pageView(page)
+                    .safeAreaInset(edge: .top, spacing: 0) { pageHeader(page) }
+                    .transition(.moving(.push(from: .trailing)))
+            } else {
+                search
+                    .transition(.moving(.push(from: .leading)))
             }
         }
+        .animation(Motion.moving(Motion.screen), value: page)
         .onAppear { isSearching = true }
+    }
+
+    private var search: some View {
+        ScrollViewReader { proxy in
+            List {
+                if query.isEmpty {
+                    if !recent.isEmpty {
+                        Section("Recent") { rows(recent.map(Result.command), from: 0) }
+                    }
+                    if blocks.count > 1 {
+                        Section("Terminals") { rows(blocks.map(Result.block), from: recent.count) }
+                    }
+                    Section("Commands") { rows(commands.map(Result.command), from: recent.count + terminalRows.count) }
+                } else {
+                    rows(results, from: 0)
+                }
+            }
+            .onChange(of: selection) { _, row in
+                withAnimation(Motion.moving(Motion.state)) { proxy.scrollTo(row) }
+            }
+        }
+        .overlay {
+            if !query.isEmpty, results.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+    }
+
+    @ViewBuilder private func pageView(_ page: PaletteCommand.Page) -> some View {
+        switch page {
+        case .themes: ThemePalettePage()
+        case .forwardPort:
+            ForwardPortPage(suggested: listening) { port, host in
+                guard let command = portCommand?(port, host) else { return }
+                chose(command)
+                close()
+            }
+        }
+    }
+
+    /// Back to the results, the page's title, and Close.
+    private func pageHeader(_ page: PaletteCommand.Page) -> some View {
+        HStack(spacing: 8) {
+            Button("Back", systemImage: "chevron.left") { self.page = nil }
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .frame(width: 40, height: 40)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .buttonStyle(.plain)
+            Text(page.title)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+            Button("Close", systemImage: "xmark", action: close)
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .frame(width: 40, height: 40)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(10)
     }
 
     /// The search capsule and Close, as at the top of the card.
@@ -167,18 +204,20 @@ struct CommandPalette: View {
         .foregroundStyle(.primary)
     }
 
-    @ViewBuilder private func row(_ command: PaletteCommand) -> some View {
-        if let page = command.page {
-            NavigationLink(value: page) { label(command) }
-                .simultaneousGesture(TapGesture().onEnded { remember(command) })
-        } else {
-            Button {
-                choose(.command(command))
-            } label: {
+    private func row(_ command: PaletteCommand) -> some View {
+        Button {
+            choose(.command(command))
+        } label: {
+            HStack {
                 label(command)
+                if command.page != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             }
-            .foregroundStyle(.primary)
         }
+        .foregroundStyle(.primary)
     }
 
     private func label(_ command: PaletteCommand) -> some View {
@@ -230,7 +269,7 @@ struct CommandPalette: View {
         case let .command(command):
             remember(command)
             if let page = command.page {
-                path.append(page)
+                self.page = page
             } else {
                 chose(command)
                 close()
