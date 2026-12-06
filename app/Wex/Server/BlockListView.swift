@@ -131,7 +131,10 @@ struct BlockListView: View {
             if phase.isScrolling { trays.close() }
         }
         .overlay(alignment: .top) {
-            UndoCloseBanner(server: session, edge: .top, failed: show)
+            // The terminal over this list has its own notice; two would announce twice.
+            if openBlock == nil {
+                UndoCloseBanner(server: session, edge: .top, failed: show)
+            }
         }
         .safeAreaBar(edge: .bottom) {
             BlockListBottomBar(

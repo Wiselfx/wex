@@ -10,10 +10,10 @@ struct RowExit: Transition {
         case .didDisappear: true
         default: false
         }
-        let slides = slides
+        let moves = slides
         return content
             .visualEffect { effect, proxy in
-                effect.offset(x: leaves && slides ? proxy.size.width : 0)
+                effect.offset(x: leaves && moves ? proxy.size.width : 0)
             }
             .opacity(leaves ? 0 : 1)
     }

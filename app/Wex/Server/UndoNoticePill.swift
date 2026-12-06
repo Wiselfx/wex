@@ -11,7 +11,7 @@ struct UndoNoticePill: View {
     /// The notice flew off the screen after a drag.
     let finish: () -> Void
 
-    /// Points the pill has moved toward the edge; negative values are not used.
+    /// Points the pill has moved toward the edge; negative when it was dragged away from it.
     @State private var displacement: CGFloat = 0
 
     /// Smallest drag that starts moving the pill.
