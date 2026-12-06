@@ -30,8 +30,7 @@ struct WindowTaskbar: View {
             HStack(spacing: 8) {
                 if panes.count > 1 {
                     PaneSegments(panes: panes, shown: pane, scroll: scroll, select: selectPane)
-                        .padding(.horizontal, 10)
-                        .frame(height: 34)
+                        .padding(2)
                         .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 if windows.count > 1 {
