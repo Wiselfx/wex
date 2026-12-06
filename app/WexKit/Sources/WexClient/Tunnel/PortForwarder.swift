@@ -5,12 +5,18 @@ import Network
 /// Serves a server port on this device's loopback: each connection accepted on
 /// `127.0.0.1:localPort` is carried to the server's `remotePort` by its own
 /// ``TunnelSocket``. The same port number is used locally when it is free.
+///
+/// The system can end the listener while the app is suspended; ``resume()`` listens again,
+/// on the same local port when it is still free.
 public final class PortForwarder: @unchecked Sendable {
     public let remotePort: UInt16
     private let endpoint: ServerEndpoint
     private let queue = DispatchQueue(label: "wex.port-forwarder")
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
+    /// Touched on `queue` only.
+    private var localPort: UInt16?
+    private var isListening = false
 
     public init(endpoint: ServerEndpoint, remotePort: UInt16) {
         self.endpoint = endpoint
@@ -26,8 +32,21 @@ public final class PortForwarder: @unchecked Sendable {
         }
     }
 
+    /// Listens again if the listener ended; returns the local port, which can differ when
+    /// the old one was taken meanwhile.
+    public func resume() async throws -> UInt16 {
+        let (alive, port) = queue.sync { (isListening, localPort) }
+        if alive, let port { return port }
+        do {
+            return try await listen(on: NWEndpoint.Port(rawValue: port ?? remotePort) ?? .any)
+        } catch {
+            return try await listen(on: .any)
+        }
+    }
+
     public func stop() {
         queue.async { [self] in
+            isListening = false
             listener?.cancel()
             listener = nil
             for connection in connections.values { connection.cancel() }
@@ -47,12 +66,18 @@ public final class PortForwarder: @unchecked Sendable {
                 switch state {
                 case .ready:
                     guard once.claim() else { return }
+                    let local = listener.port?.rawValue ?? port.rawValue
                     self?.listener = listener
-                    continuation.resume(returning: listener.port?.rawValue ?? port.rawValue)
+                    self?.localPort = local
+                    self?.isListening = true
+                    continuation.resume(returning: local)
                 case let .failed(error):
                     listener.cancel()
+                    if self?.listener === listener { self?.isListening = false }
                     guard once.claim() else { return }
                     continuation.resume(throwing: error)
+                case .cancelled:
+                    if self?.listener === listener { self?.isListening = false }
                 default:
                     break
                 }

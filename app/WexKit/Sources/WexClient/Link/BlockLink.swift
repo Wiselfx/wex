@@ -4,8 +4,12 @@ import WexProtocol
 /// Keeps a ``BlockMirror`` attached to its server block through network drops.
 ///
 /// ``run(size:)`` attaches at the given size, applies frames, and on any disconnect retries
-/// with backoff (0.25 s doubling to 5 s), re-attaching for a fresh snapshot. The previous
-/// screen stays visible until the new snapshot is ready, so a reconnect looks instant.
+/// with backoff (0.25 s doubling to 5 s, less up to a fifth at random so many links don't
+/// retry in step), re-attaching for a fresh snapshot. The previous screen stays visible
+/// until the new snapshot is ready, so a reconnect looks instant.
+///
+/// Input goes out in order through one queue. Input sent while the link is down waits in
+/// the queue and goes out once the block is live again; nothing typed is dropped.
 /// Heartbeat pings detect dead connections quickly; call ``reconnectNow()`` when the app
 /// returns to the foreground to skip any remaining backoff.
 @MainActor
@@ -20,15 +24,29 @@ public final class BlockLink {
 
     public typealias Attach = @MainActor (TerminalSize) async throws -> AttachResult
 
-    private let endpoint: ServerEndpoint
+    /// Read on every attach: the server session can rebuild it (a new tailnet session).
+    private let endpoint: @MainActor () -> ServerEndpoint
     private let attach: Attach
     private let heartbeat: Duration
     private var size = TerminalSize(cols: 80, rows: 24, cellWidthPx: 0, cellHeightPx: 0)
     private var data: DataConnection?
     private var awaitingResync = false
     private var wakeUp: AsyncStream<Void>.Continuation?
+    /// Input not yet sent, oldest first.
+    private var outbox: [[UInt8]] = []
+    private var outboxBytes = 0
+    private var isFlushing = false
+    /// Queued input beyond this is dropped (oldest first) rather than held without bound.
+    public static let outboxLimit = 1 << 20
 
-    public init(endpoint: ServerEndpoint, heartbeat: Duration = .seconds(5), attach: @escaping Attach) {
+    /// Input waiting for the link to come back.
+    public var hasPendingInput: Bool { !outbox.isEmpty }
+
+    public convenience init(endpoint: ServerEndpoint, heartbeat: Duration = .seconds(5), attach: @escaping Attach) {
+        self.init(endpoint: { endpoint }, heartbeat: heartbeat, attach: attach)
+    }
+
+    public init(endpoint: @escaping @MainActor () -> ServerEndpoint, heartbeat: Duration = .seconds(5), attach: @escaping Attach) {
         self.endpoint = endpoint
         self.heartbeat = heartbeat
         self.attach = attach
@@ -53,8 +71,35 @@ public final class BlockLink {
     }
 
     public func send(_ bytes: [UInt8]) {
-        guard !bytes.isEmpty, let data else { return }
-        Task { try? await data.send(.input(bytes)) }
+        guard !bytes.isEmpty else { return }
+        outbox.append(bytes)
+        outboxBytes += bytes.count
+        while outboxBytes > Self.outboxLimit, outbox.count > 1 {
+            outboxBytes -= outbox.removeFirst().count
+        }
+        flush()
+    }
+
+    /// Sends queued input in order while connected; stops at the first failure, keeping the
+    /// rest for the next connection.
+    private func flush() {
+        guard !isFlushing, data != nil, !outbox.isEmpty else { return }
+        isFlushing = true
+        Task {
+            defer { isFlushing = false }
+            while let data, let bytes = outbox.first {
+                do {
+                    try await data.send(.input(bytes))
+                } catch {
+                    return
+                }
+                // The queue may have been trimmed meanwhile; drop only what was sent.
+                if outbox.first == bytes {
+                    outbox.removeFirst()
+                    outboxBytes -= bytes.count
+                }
+            }
+        }
     }
 
     /// The client's grid changed. Applied now if connected, and used for every later attach.
@@ -91,7 +136,7 @@ public final class BlockLink {
         let connection: DataConnection
         do {
             let ticket = try await attach(size)
-            connection = try DataConnection(endpoint: endpoint, attach: ticket)
+            connection = try DataConnection(endpoint: endpoint(), attach: ticket)
         } catch let ClientError.server(error) where error.code == .notFound {
             state = .closed
             return .finished
@@ -133,7 +178,10 @@ public final class BlockLink {
         do {
             for try await frame in connection.frames {
                 await apply(frame, via: connection)
-                if state == .live { onLive() }
+                if state == .live {
+                    onLive()
+                    flush()
+                }
                 // An exited block stays on the server until closed; nothing more will come.
                 if case .exited = state { return .finished }
             }
@@ -169,7 +217,7 @@ public final class BlockLink {
     }
 
     private func backoff(attempt: Int) async {
-        let delay = Duration.milliseconds(min(250 << min(attempt - 1, 5), 5_000))
+        let delay = Duration.milliseconds(min(250 << min(attempt - 1, 5), 5_000)) * Double.random(in: 0.8...1.0)
         let (wake, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         wakeUp = continuation
         defer { wakeUp = nil }

@@ -62,6 +62,26 @@ struct BlockLinkTests {
         await control.close()
     }
 
+    @Test func inputSentWhileDownArrivesInOrder() async throws {
+        let server = try await TestServer()
+        let (control, info) = try await connect(server)
+        let link = link(server, control, info.id)
+        let running = Task { await link.run(size: size) }
+        try await eventually("live") { link.state == .live }
+
+        await link.dropConnection()
+        try await eventually("down") { link.state != .live }
+        link.send(Array("echo queued-".utf8))
+        link.send(Array("$((3+4))\r".utf8))
+        #expect(link.hasPendingInput)
+        try await eventually("queued input after reconnecting") { try link.mirror.plainText().contains("queued-7") }
+        #expect(!link.hasPendingInput)
+
+        running.cancel()
+        await running.value
+        await control.close()
+    }
+
     @Test func cancellingStopsPromptly() async throws {
         let server = try await TestServer()
         let (control, info) = try await connect(server)

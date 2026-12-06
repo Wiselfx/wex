@@ -30,6 +30,8 @@ final class ServerSession {
     /// Server ports served on this device's loopback: server port to local port.
     private(set) var forwardedPorts: [UInt16: UInt16] = [:]
     @ObservationIgnored private var forwarders: [UInt16: PortForwarder] = [:]
+    @ObservationIgnored private lazy var drafts: [String: String] =
+        UserDefaults.standard.dictionary(forKey: draftsKey) as? [String: String] ?? [:]
     /// Blocks left with the keyboard up, for Keep Keyboard Open.
     var keyboardBlocks: Set<BlockID> = []
     private var control: ControlClient?
@@ -48,7 +50,8 @@ final class ServerSession {
     }
 
     /// Connects, lists blocks and follows server events until cancelled. A lost or failed
-    /// connection is retried with backoff (0.5 s doubling to 30 s); ``reconnectNow()``, a
+    /// connection is retried with backoff (0.25 s doubling to 5 s, less up to a fifth at
+    /// random); ``reconnectNow()``, a
     /// return to the app and a returning network path skip the wait. A link that held for a
     /// while and drops is first retried at once, without reporting a failure, so a brief
     /// drop shows nothing. Lists stay shown while reconnecting and are replaced on reconnect.
@@ -72,9 +75,43 @@ final class ServerSession {
             }
             failures = reached ? 1 : failures + 1
             state = .reconnecting(attempt: failures, reason: isOnline ? reason : String(localized: "No network connection"))
-            await pause(.milliseconds(min(500 << min(failures - 1, 6), 30_000)))
+            await pause(.milliseconds(min(250 << min(failures - 1, 5), 5_000)) * Double.random(in: 0.8...1.0))
         }
         stopForwarding()
+    }
+
+    /// Pings the control socket every ``keepaliveInterval``; two missed answers in a row
+    /// close it, so a socket that died without a close (a network change, a sleeping
+    /// router) is noticed in seconds and the quiet retry takes over.
+    private static func keepAlive(_ control: ControlClient) async {
+        var misses = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: keepaliveInterval)
+            guard !Task.isCancelled else { return }
+            if await control.ping(within: .seconds(5)) {
+                misses = 0
+            } else {
+                misses += 1
+                if misses >= 2 {
+                    await control.close()
+                    return
+                }
+            }
+        }
+    }
+
+    private static let keepaliveInterval = Duration.seconds(15)
+
+    /// Back in front: an immediate probe, so a socket that died while suspended is replaced
+    /// before the user acts on it.
+    func checkAlive() async {
+        guard case .connected = state, let control else {
+            reconnectNow()
+            return
+        }
+        if !(await control.ping(within: .seconds(3))) {
+            await control.close()
+        }
     }
 
     /// How long a link must have held for its loss to be retried at once and quietly.
@@ -101,8 +138,18 @@ final class ServerSession {
             reached = true
             try await refresh()
             state = .connected(hostname: hello.hostname)
+            let keepalive = Task { await Self.keepAlive(control) }
+            defer { keepalive.cancel() }
             for await event in control.events {
-                try await apply(event)
+                do {
+                    try await apply(event)
+                } catch let error as ClientError {
+                    if case .server = error { continue }
+                    throw error
+                } catch {
+                    // One unreadable event or failed fetch is not worth the connection.
+                    continue
+                }
             }
         } catch {
             reason = error.localizedDescription
@@ -151,6 +198,31 @@ final class ServerSession {
         guard let url = URL(string: "http://127.0.0.1:\(local)/") else { throw ClientError.badEndpoint }
         return url
     }
+
+    /// Listens again for forwards whose listener the system ended while the app was
+    /// suspended; a forward that can't listen again is dropped.
+    func resumeForwarding() async {
+        for (port, forwarder) in forwarders {
+            do {
+                forwardedPorts[port] = try await forwarder.resume()
+            } catch {
+                stopForwarding(port)
+            }
+        }
+    }
+
+    /// Each block's unsent composer text, kept across relaunch.
+    func draft(for block: BlockID) -> String {
+        drafts[block.description] ?? ""
+    }
+
+    func setDraft(_ text: String, for block: BlockID) {
+        guard drafts[block.description, default: ""] != text else { return }
+        drafts[block.description] = text.isEmpty ? nil : text
+        UserDefaults.standard.set(drafts, forKey: draftsKey)
+    }
+
+    private var draftsKey: String { "drafts.\(host.id.uuidString)" }
 
     /// Stops serving `port`, or every forwarded port.
     func stopForwarding(_ port: UInt16? = nil) {
@@ -266,7 +338,13 @@ final class ServerSession {
 
     private func refresh() async throws {
         let control = try requireControl()
-        blocks = try await control.call(.blockList, returning: BlockListResult.self).blocks
+        let listed = try await control.call(.blockList, returning: BlockListResult.self).blocks
+        // What changed while disconnected notifies as live changes would (each report once).
+        let before = Dictionary(blocks.map { ($0.id, $0.activity) }, uniquingKeysWith: { a, _ in a })
+        for block in listed where before[block.id] != block.activity {
+            ActivityNotifier.shared.activityChanged(from: before[block.id], to: block, host: host, shown: isShown(block.id))
+        }
+        blocks = listed
         do {
             let list = try await control.call(.sessionList, returning: SessionListResult.self)
             var views: [SessionView] = []

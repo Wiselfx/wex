@@ -8,6 +8,10 @@ import WexProtocol
 ///
 /// Events are notify-then-fetch: on ``events`` you learn *that* a block changed, then fetch
 /// it with `block.get`. If the connection drops, ``events`` finishes; reconnect and re-list.
+/// Events are never dropped on the client side (the server closes a client that falls too
+/// far behind). A call that gets no answer within its timeout fails the connection, so a
+/// half-dead socket is noticed instead of hanging callers; ``ping(within:)`` checks
+/// liveness without a call.
 public actor ControlClient {
     public nonisolated let events: AsyncStream<ServerEvent>
     private let eventSink: AsyncStream<ServerEvent>.Continuation
@@ -22,7 +26,7 @@ public actor ControlClient {
     public init(endpoint: ServerEndpoint) throws(ClientError) {
         guard let url = endpoint.controlURL else { throw .badEndpoint }
         task = endpoint.session.webSocketTask(with: url, protocols: [Wire.controlSubprotocol])
-        (events, eventSink) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1024))
+        (events, eventSink) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
     }
 
     /// Opens the socket and says hello. Throws if the server speaks an incompatible revision.
@@ -34,12 +38,20 @@ public actor ControlClient {
         return hello
     }
 
+    /// How long a call waits for its answer before the connection counts as dead.
+    public static let callTimeout: Duration = .seconds(20)
+
     /// Sends a request and waits for its result.
     public func call<Result: Decodable>(_ call: ControlCall, returning: Result.Type) async throws -> Result {
         if let failure { throw failure }
         let id = nextID
         nextID += 1
         let body = try JSONEncoder().encode(ControlRequest(id: id, call: call))
+        let timeout = Task { [weak self] in
+            try await Task.sleep(for: Self.callTimeout)
+            await self?.timedOut(id, method: call.method)
+        }
+        defer { timeout.cancel() }
         let message = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, any Error>) in
             // Register before sending so a fast response always finds its caller.
             pending[id] = continuation
@@ -50,6 +62,32 @@ public actor ControlClient {
         } catch {
             throw ClientError.protocolViolation("undecodable \(call.method) result: \(error)")
         }
+    }
+
+    /// Round-trips a WebSocket ping; false when it fails or takes longer than `limit`.
+    public func ping(within limit: Duration = .seconds(4)) async -> Bool {
+        guard failure == nil else { return false }
+        let task = task
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                    task.sendPing { error in continuation.resume(returning: error == nil) }
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return false
+            }
+            let answered = await group.next() ?? false
+            group.cancelAll()
+            return answered
+        }
+    }
+
+    private func timedOut(_ id: UInt64, method: String) {
+        guard pending[id] != nil else { return }
+        task.cancel(with: .goingAway, reason: nil)
+        finish(.disconnected("no answer to \(method) within \(Self.callTimeout)"))
     }
 
     public func close() {

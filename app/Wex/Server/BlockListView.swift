@@ -164,7 +164,11 @@ struct BlockListView: View {
             await session.run(tailnet: tailnet)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, !isConnected { session.reconnectNow() }
+            guard phase == .active else { return }
+            Task {
+                await session.checkAlive()
+                await session.resumeForwarding()
+            }
         }
         .onChange(of: IntentRouter.shared.pending, initial: true) { openRequestedTerminal() }
         .onChange(of: isConnected) { openRequestedTerminal() }
@@ -242,12 +246,16 @@ struct BlockListView: View {
         }
     }
 
-    /// Creation or layout order, or by what needs the user first.
+    /// Creation or layout order, or by what needs the user first: waiting, failed, working,
+    /// done, then the rest.
     private func sorted(_ blocks: [BlockInfo]) -> [BlockInfo] {
         guard sortByActivity else { return blocks }
         return blocks.enumerated().sorted { a, b in
             let (ra, rb) = (Self.rank(a.element), Self.rank(b.element))
-            return ra != rb ? ra > rb : a.offset < b.offset
+            if ra != rb { return ra > rb }
+            // Newest report first within a status; ties keep their place.
+            let (sa, sb) = (a.element.activity.since ?? 0, b.element.activity.since ?? 0)
+            return sa != sb ? sa > sb : a.offset < b.offset
         }.map(\.element)
     }
 
@@ -255,8 +263,8 @@ struct BlockListView: View {
         switch block.activity.state {
         case .blocked: 5
         case .error: 4
-        case .done: 3
-        case .working: 2
+        case .working: 3
+        case .done: 2
         case .idle, nil: block.state == .exited ? 0 : 1
         }
     }

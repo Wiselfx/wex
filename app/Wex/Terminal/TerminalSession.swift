@@ -16,8 +16,11 @@ final class TerminalSession {
     var isComposing = false {
         didSet { if isComposing { wantsKeyboard = false } }
     }
-    /// The composer's text, kept while it is closed.
-    var draft = ""
+    /// The composer's text, kept while it is closed and while other panes are shown (the
+    /// server session keeps each block's draft).
+    var draft = "" {
+        didSet { server.setDraft(draft, for: block) }
+    }
     /// Drafts sent so far (drives feedback).
     private(set) var sentDrafts = 0
     /// The composer's attachments; uploads start when attached, paths go with the draft.
@@ -81,7 +84,8 @@ final class TerminalSession {
     init(server: ServerSession, block: BlockID) {
         self.server = server
         self.block = block
-        link = BlockLink(endpoint: server.endpoint) { [server] size in
+        draft = server.draft(for: block)
+        link = BlockLink(endpoint: { [server] in server.endpoint }) { [server] size in
             try await server.attach(block, size: size)
         }
         link.onStateChange = { [weak self] in self?.state = $0 }
