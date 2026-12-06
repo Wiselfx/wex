@@ -9,6 +9,16 @@ struct SmoothScrollTests {
         }
     }
 
+    @Test func outputKeepsHistoryRows() {
+        var scroll = SmoothScroll()
+        scroll.store(rows(4, tag: "history"), top: 3)
+        scroll.store(rows(4, tag: "live"), top: 10)
+        scroll.forget(from: 10)
+        // History row 6 still fills the strip below viewport 2..5; live rows are gone.
+        #expect(scroll.place(position: 2.5, count: 4, maxTop: 10) == .init(top: 2, shift: 0.5, edge: 6))
+        #expect(scroll.place(position: 9.5, count: 4, maxTop: 10).edge == nil)
+    }
+
     @Test func wholeRowsNeedNoEdge() {
         let scroll = SmoothScroll()
         #expect(scroll.place(position: 7, count: 4, maxTop: 10) == .init(top: 7, shift: 0, edge: nil))

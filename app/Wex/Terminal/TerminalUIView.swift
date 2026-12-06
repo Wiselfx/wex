@@ -28,6 +28,8 @@ final class TerminalUIView: UIView {
             guard font != oldValue else { return }
             renderer?.font = font
             smoothScroll.forget()
+            // Offsets are in points of the old row height: re-place at the terminal's row.
+            requestedTop = nil
             setNeedsLayout()
             render()
         }
@@ -98,6 +100,10 @@ final class TerminalUIView: UIView {
     private lazy var mouseEncoder = try? MouseEncoder()
     /// Frames in a row with nothing to draw; the display link sleeps after a few.
     private var idleTicks = 0
+    /// First row of the active area at the last output, see ``outputChanged()``.
+    private var activeStart: Int?
+    /// The touch sequence under way began by stopping a fling: it neither taps nor selects.
+    private var touchStoppedFling = false
     /// Cursor blink (when the program asks for a blinking cursor): a timer, so a quiet
     /// terminal does not keep the display link running.
     private var blinkTimer: Timer?
@@ -149,7 +155,11 @@ final class TerminalUIView: UIView {
         addGestureRecognizer(twoFingerTap)
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(selectText(_:))))
         addGestureRecognizer(pinch)
-        addGestureRecognizer(TouchDownRecognizer { [weak self] in self?.onTouchDown?() })
+        addGestureRecognizer(TouchDownRecognizer { [weak self] in
+            guard let self else { return }
+            touchStoppedFling = scrollSurface.isFlinging
+            onTouchDown?()
+        })
         for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
             let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
             swipe.direction = direction
@@ -241,9 +251,25 @@ final class TerminalUIView: UIView {
         displayLink?.isPaused = false
     }
 
-    /// The terminal's content changed (output, selection): captured edge rows are stale.
+    /// The terminal's content changed (selection, colors, find): captured edge rows are
+    /// stale.
     func contentChanged() {
         smoothScroll.forget()
+        wake()
+    }
+
+    /// Output arrived. It changes only the active area (the last screenful), so captured
+    /// history rows stay valid for edge rows while output streams during a scroll. Rows of
+    /// the active area as it was before, which may since have scrolled into history, go
+    /// too. History moved by trimming shows up as an external viewport move and forgets all.
+    func outputChanged() {
+        guard let bar = mirror?.terminal?.scrollbar else {
+            contentChanged()
+            return
+        }
+        let active = Int(clamping: bar.total) - Int(clamping: bar.length)
+        smoothScroll.forget(from: min(active, activeStart ?? active))
+        activeStart = active
         wake()
     }
 
@@ -516,6 +542,11 @@ final class TerminalUIView: UIView {
     /// The terminal's own gestures (tap, long press) leave touches on a selection handle to
     /// the handle.
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        // A touch that stops a fling only stops it: no keyboard, click or selection.
+        if gesture.view === self, touchStoppedFling,
+           gesture is UITapGestureRecognizer || gesture is UILongPressGestureRecognizer {
+            return false
+        }
         if gesture.view === self, !(gesture is UIPinchGestureRecognizer) {
             let point = gesture.location(in: self)
             if [startHandle, endHandle].contains(where: { !$0.isHidden && $0.frame.contains(point) }) { return false }

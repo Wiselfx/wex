@@ -38,7 +38,7 @@ struct TerminalView: UIViewRepresentable {
         view.onReopenClosed = { [session] in session.onReopenClosed?() }
         view.onLayoutCommand = { [session] in session.onLayoutCommand?($0) }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
-        session.onActivity = { [weak view] in view?.contentChanged() }
+        session.onActivity = { [weak view] in view?.outputChanged() }
         container.installKeyBar(KeyBar(session: session, settings: settings) { [weak view, session] in
             session.wantsKeyboard = false
             _ = view?.resignFirstResponder()

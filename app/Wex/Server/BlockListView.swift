@@ -10,7 +10,7 @@ struct BlockListView: View {
     @State private var openBlock: BlockInfo?
     @State private var actionError = ""
     @State private var isShowingError = false
-    @State private var attempt = 0
+    @Environment(\.scenePhase) private var scenePhase
     @State private var renaming: BlockInfo?
     @State private var newName = ""
     @State private var isRenaming = false
@@ -31,11 +31,17 @@ struct BlockListView: View {
             switch session.state {
             case .connecting:
                 ProgressView("Connecting")
-            case let .failed(message):
+            case let .reconnecting(attempt, reason):
                 Section {
-                    Label(message, systemImage: "exclamationmark.triangle")
+                    Label(reason, systemImage: session.isOnline ? "exclamationmark.triangle" : "wifi.slash")
                         .foregroundStyle(.red)
-                    Button("Retry") { attempt += 1 }
+                    LabeledContent {
+                        ProgressView()
+                    } label: {
+                        Text("Reconnecting")
+                        Text("Attempt \(attempt)")
+                    }
+                    Button("Retry Now") { session.reconnectNow() }
                 }
             case .connected:
                 EmptyView()
@@ -130,8 +136,11 @@ struct BlockListView: View {
         } message: {
             Text(actionError)
         }
-        .task(id: attempt) {
+        .task {
             await session.run(tailnet: tailnet)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !isConnected { session.reconnectNow() }
         }
         .onChange(of: IntentRouter.shared.pending, initial: true) { openRequestedTerminal() }
         .onChange(of: isConnected) { openRequestedTerminal() }

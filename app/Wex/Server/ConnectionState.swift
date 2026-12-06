@@ -1,5 +1,7 @@
 enum ConnectionState: Equatable {
     case connecting
     case connected(hostname: String)
-    case failed(String)
+    /// Lost or never reached; the next attempt follows after a backoff, at once on
+    /// ``ServerSession/reconnectNow()``, on return to the app or when the network returns.
+    case reconnecting(attempt: Int, reason: String)
 }

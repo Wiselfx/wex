@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import UIKit
 import Observation
 import WexClient
@@ -27,6 +28,9 @@ final class ServerSession {
     /// Blocks left with the keyboard up, for Keep Keyboard Open.
     var keyboardBlocks: Set<BlockID> = []
     private var control: ControlClient?
+    /// The device has a network path (false: the reconnect reason says so).
+    private(set) var isOnline = true
+    @ObservationIgnored private var wakeUp: AsyncStream<Void>.Continuation?
     private let host: SavedHost
     /// Files opened from terminals, in Caches (the system may clear it).
     private let downloads = DownloadCache(
@@ -38,9 +42,40 @@ final class ServerSession {
         endpoint = ServerEndpoint(baseURL: host.url)
     }
 
-    /// Connects, lists blocks and follows server events until cancelled or disconnected.
+    /// Connects, lists blocks and follows server events until cancelled. A lost or failed
+    /// connection is retried with backoff (0.5 s doubling to 30 s); ``reconnectNow()``, a
+    /// return to the app and a returning network path skip the wait. Lists stay shown while
+    /// reconnecting and are replaced on reconnect.
     func run(tailnet: Tailnet) async {
-        state = .connecting
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(online: online) }
+        }
+        monitor.start(queue: .global(qos: .utility))
+        defer { monitor.cancel() }
+        var failures = 0
+        while !Task.isCancelled {
+            let (reached, reason) = await connect(tailnet: tailnet)
+            guard !Task.isCancelled else { break }
+            failures = reached ? 1 : failures + 1
+            state = .reconnecting(attempt: failures, reason: isOnline ? reason : String(localized: "No network connection"))
+            await pause(.milliseconds(min(500 << min(failures - 1, 6), 30_000)))
+        }
+        stopForwarding()
+    }
+
+    /// Ends the wait before the next connection attempt.
+    func reconnectNow() {
+        wakeUp?.yield()
+    }
+
+    /// One connection: connects, lists, follows events until it ends. Returns whether it
+    /// got connected, and why it ended.
+    private func connect(tailnet: Tailnet) async -> (reached: Bool, reason: String) {
+        if case .connected = state { state = .connecting }
+        var reached = false
+        var reason = String(localized: "Disconnected")
         do {
             if host.viaTailnet {
                 endpoint = ServerEndpoint(baseURL: host.url, session: try await tailnet.connectedSession())
@@ -48,23 +83,42 @@ final class ServerSession {
             let control = try ControlClient(endpoint: endpoint)
             self.control = control
             let hello = try await control.connect(as: Software(name: "wex-ios", version: Self.appVersion))
-            state = .connected(hostname: hello.hostname)
+            reached = true
             try await refresh()
+            state = .connected(hostname: hello.hostname)
             for await event in control.events {
                 try await apply(event)
             }
-            state = .failed(String(localized: "Disconnected"))
         } catch {
-            var message = error.localizedDescription
+            reason = error.localizedDescription
             if host.viaTailnet, error is ClientError {
-                message += "\n" + (await probe())
+                reason += "\n" + (await probe())
             }
-            state = .failed(message)
         }
         await control?.close()
         control = nil
-        sessions = []
-        stopForwarding()
+        return (reached, reason)
+    }
+
+    private func networkChanged(online: Bool) {
+        guard online != isOnline else { return }
+        isOnline = online
+        if online { reconnectNow() }
+    }
+
+    private func pause(_ delay: Duration) async {
+        let (wake, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        wakeUp = continuation
+        defer { wakeUp = nil }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { try? await Task.sleep(for: delay) }
+            group.addTask {
+                for await _ in wake { return }
+            }
+            await group.next()
+            group.cancelAll()
+            continuation.finish()
+        }
     }
 
     /// Serves server port `port` on this device's loopback (the same number when free) and

@@ -70,4 +70,10 @@ public struct SmoothScroll: Sendable {
     public mutating func forget() {
         captured.removeAll()
     }
+
+    /// Output can change only rows from `row` on (the active area); history rows above it
+    /// stay valid, so a scroll through history keeps its edge rows while output streams.
+    public mutating func forget(from row: Int) {
+        captured = captured.filter { $0.key < row }
+    }
 }

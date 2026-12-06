@@ -21,7 +21,9 @@ final class TerminalContainerView: UIView {
         backgroundColor = .black
         terminal.translatesAutoresizingMaskIntoConstraints = false
         addSubview(terminal)
-        keyboardLayoutGuide.followsUndockedKeyboard = true
+        // A floating or split keyboard covers little of the terminal; only a docked one
+        // shortens it (an undocked one would squeeze the grid and resize it on every move).
+        keyboardLayoutGuide.followsUndockedKeyboard = false
         NSLayoutConstraint.activate([
             terminal.topAnchor.constraint(equalTo: topAnchor),
             terminal.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),

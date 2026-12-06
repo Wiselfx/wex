@@ -19,6 +19,10 @@ final class ScrollSurface: UIScrollView, UIScrollViewDelegate {
     private(set) var mode: Mode = .history
     private var wheelAnchor: CGFloat = 0
     private var wheelRemainder: CGFloat = 0
+    /// History row height, for resting on whole rows.
+    private var rowHeight: CGFloat = 0
+    /// When a fling last moved the content.
+    private var lastFlingFrame: CFTimeInterval = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -40,8 +44,29 @@ final class ScrollSurface: UIScrollView, UIScrollViewDelegate {
     /// A finger or a fling is moving the content.
     var isMoving: Bool { isTracking || isDecelerating }
 
+    /// A fling is moving the content, or was a moment ago: a touch now stops it. (Whether
+    /// the scroll view has already ended deceleration when a new touch's recognizers
+    /// see it depends on delivery order; the last fling frame does not.)
+    var isFlinging: Bool {
+        isDecelerating || CACurrentMediaTime() - lastFlingFrame < 0.05
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if isDecelerating { lastFlingFrame = CACurrentMediaTime() }
         onScroll?()
+    }
+
+    /// History comes to rest on a whole row: the fling's own deceleration ends there, so no
+    /// row is left cut off at the top and no settle step follows.
+    func scrollViewWillEndDragging(
+        _ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+        targetContentOffset target: UnsafeMutablePointer<CGPoint>
+    ) {
+        guard mode == .history, rowHeight > 0 else { return }
+        let maxY = max(contentSize.height - bounds.height, 0)
+        let y = target.pointee.y
+        guard y > 0, y < maxY else { return }
+        target.pointee.y = min((y / rowHeight).rounded() * rowHeight, maxY)
     }
 
     // MARK: History
@@ -53,6 +78,7 @@ final class ScrollSurface: UIScrollView, UIScrollViewDelegate {
             mode = .history
             showsVerticalScrollIndicator = true
         }
+        rowHeight = cellHeight
         let size = CGSize(width: bounds.width, height: CGFloat(max(maxTop, 0)) * cellHeight + bounds.height)
         if contentSize != size { contentSize = size }
         if let top {
