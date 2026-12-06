@@ -16,7 +16,7 @@ struct CommandPalette: View {
     /// Ports the current terminal listens on, offered by Forward Port.
     var listening: [UInt16] = []
     /// The command that opens a port, run once the palette has gone.
-    var portCommand: ((UInt16) -> PaletteCommand)?
+    var portCommand: ((UInt16, String?) -> PaletteCommand)?
     let showBlock: (BlockID) -> Void
     let chose: (PaletteCommand) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -63,8 +63,8 @@ struct CommandPalette: View {
                 switch page {
                 case .themes: ThemePalettePage()
                 case .forwardPort:
-                    ForwardPortPage(suggested: listening) { port in
-                        guard let command = portCommand?(port) else { return }
+                    ForwardPortPage(suggested: listening) { port, host in
+                        guard let command = portCommand?(port, host) else { return }
                         chose(command)
                         dismiss()
                     }

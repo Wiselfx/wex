@@ -133,7 +133,7 @@ struct TerminalScreen: View {
         .sheet(isPresented: $showsPalette, onDismiss: runPendingCommand) {
             CommandPalette(
                 blocks: server.blocks, current: blockID, commands: commands, context: context(of:),
-                listening: block.ports, portCommand: portCommand
+                listening: block.ports, portCommand: { portCommand($0, host: $1) }
             ) { id in
                 show(id, keepingKeyboard: session?.hasKeyboard?() ?? false)
             } chose: { command in
@@ -291,7 +291,7 @@ struct TerminalScreen: View {
             },
         ]
         for port in block.ports {
-            list.append(portCommand(port))
+            list.append(portCommand(port, host: nil))
         }
         list.append(PaletteCommand(id: "port.forward", title: String(localized: "Forward Port…"), symbol: "arrow.left.arrow.right", keywords: ["localhost", "browser", "server", "web", "tunnel"], page: .forwardPort))
         list.append(PaletteCommand(id: "connection.info", title: String(localized: "Connection Info"), symbol: "antenna.radiowaves.left.and.right", keywords: ["latency", "ping", "round trip", "network", "diagnostics", "server"]) {
@@ -637,10 +637,11 @@ struct TerminalScreen: View {
         }
     }
 
-    private func portCommand(_ port: UInt16) -> PaletteCommand {
+    private func portCommand(_ port: UInt16, host: String?) -> PaletteCommand {
         let session = session
-        return PaletteCommand(id: "port.\(port)", title: String(localized: "Open Port \(String(port))"), symbol: "globe", keywords: ["localhost", "browser", "forward", "server", "web"]) {
-            session?.onOpenPort?(port)
+        let name = ForwardTarget(host: host, port: port).name
+        return PaletteCommand(id: "port.\(name)", title: String(localized: "Open Port \(name)"), symbol: "globe", keywords: ["localhost", "browser", "forward", "server", "web"]) {
+            session?.onOpenPort?(port, host)
         }
     }
 

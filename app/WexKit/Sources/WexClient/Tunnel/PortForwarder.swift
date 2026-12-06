@@ -3,13 +3,15 @@ import Foundation
 import Network
 
 /// Serves a server port on this device's loopback: each connection accepted on
-/// `127.0.0.1:localPort` is carried to the server's `remotePort` by its own
-/// ``TunnelSocket``. The same port number is used locally when it is free.
+/// `127.0.0.1:localPort` is carried to `remotePort` on the server's loopback, or on
+/// `remoteHost` as the server reaches it, by its own ``TunnelSocket``. The same port number
+/// is used locally when it is free.
 ///
 /// The system can end the listener while the app is suspended; ``resume()`` listens again,
 /// on the same local port when it is still free.
 public final class PortForwarder: @unchecked Sendable {
     public let remotePort: UInt16
+    public let remoteHost: String?
     private let endpoint: ServerEndpoint
     private let queue = DispatchQueue(label: "wex.port-forwarder")
     private var listener: NWListener?
@@ -18,9 +20,10 @@ public final class PortForwarder: @unchecked Sendable {
     private var localPort: UInt16?
     private var isListening = false
 
-    public init(endpoint: ServerEndpoint, remotePort: UInt16) {
+    public init(endpoint: ServerEndpoint, remotePort: UInt16, remoteHost: String? = nil) {
         self.endpoint = endpoint
         self.remotePort = remotePort
+        self.remoteHost = remoteHost
     }
 
     /// Starts listening; returns the local port.
@@ -100,8 +103,9 @@ public final class PortForwarder: @unchecked Sendable {
         connection.start(queue: queue)
         let endpoint = endpoint
         let port = remotePort
+        let host = remoteHost
         Task {
-            guard let tunnel = try? TunnelSocket(endpoint: endpoint, port: port) else {
+            guard let tunnel = try? TunnelSocket(endpoint: endpoint, port: port, host: host) else {
                 connection.cancel()
                 return
             }

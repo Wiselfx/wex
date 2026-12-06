@@ -24,8 +24,11 @@ public struct ServerEndpoint: Hashable, Sendable {
         webSocketURL(path: attach.path, query: [URLQueryItem(name: "ticket", value: attach.ticket)])
     }
 
-    func tunnelURL(port: UInt16) -> URL? {
-        webSocketURL(path: Wire.tunnelPath, query: [URLQueryItem(name: "port", value: String(port))])
+    /// `host`: a machine the server reaches; nil: the server's loopback.
+    func tunnelURL(port: UInt16, host: String? = nil) -> URL? {
+        var query = [URLQueryItem(name: "port", value: String(port))]
+        if let host, !host.isEmpty { query.append(URLQueryItem(name: "host", value: host)) }
+        return webSocketURL(path: Wire.tunnelPath, query: query)
     }
 
     private func webSocketURL(path: String, query: [URLQueryItem] = []) -> URL? {

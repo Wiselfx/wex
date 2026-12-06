@@ -51,11 +51,9 @@ struct ConnectionInfoView: View {
                     if let revision = diagnostics.apiRevision {
                         LabeledContent("API Revision", value: revision.formatted())
                     }
-                    if !session.forwardedPorts.isEmpty {
-                        ForEach(session.forwardedPorts.keys.sorted(), id: \.self) { port in
-                            LabeledContent("Port \(port.formatted(.number.grouping(.never)))") {
-                                Text("Local \((session.forwardedPorts[port] ?? 0).formatted(.number.grouping(.never)))")
-                            }
+                    ForEach(session.forwards.keys.sorted(), id: \.self) { target in
+                        LabeledContent("Forward \(target.name)") {
+                            Text("Local \((session.forwards[target] ?? 0).formatted(.number.grouping(.never)))")
                         }
                     }
                 }

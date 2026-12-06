@@ -4,13 +4,13 @@ import FoundationNetworking
 #endif
 import WexProtocol
 
-/// One TCP connection to a port on the server's loopback, over `GET /api/tunnel?port=N`:
-/// bytes in, bytes out.
+/// One TCP connection to a port on the server's loopback, or on a machine the server
+/// reaches, over `GET /api/tunnel?port=N[&host=H]`: bytes in, bytes out.
 public final class TunnelSocket: Sendable {
     private let task: URLSessionWebSocketTask
 
-    public init(endpoint: ServerEndpoint, port: UInt16) throws {
-        guard let url = endpoint.tunnelURL(port: port) else { throw ClientError.badEndpoint }
+    public init(endpoint: ServerEndpoint, port: UInt16, host: String? = nil) throws {
+        guard let url = endpoint.tunnelURL(port: port, host: host) else { throw ClientError.badEndpoint }
         task = endpoint.session.webSocketTask(with: url, protocols: [Wire.tunnelSubprotocol])
         task.maximumMessageSize = 1 << 20
         task.resume()

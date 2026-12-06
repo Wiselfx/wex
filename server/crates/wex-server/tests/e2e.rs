@@ -639,9 +639,10 @@ async fn tunnels_carry_tcp_to_loopback_ports() {
     assert_eq!(reply.into_data().as_ref(), b"HELLO");
     tunnel.send(Message::Close(None)).await.unwrap();
 
-    // A peer that answers and hangs up: every byte arrives before the close.
+    // A peer that answers and hangs up: every byte arrives before the close. Named by host,
+    // as a machine on the server's network would be.
     let mut own = ws(
-        format!("ws://{addr}/api/tunnel?port={}", addr.port()),
+        format!("ws://{addr}/api/tunnel?port={}&host=localhost", addr.port()),
         wex_protocol::TUNNEL_SUBPROTOCOL,
     )
     .await;

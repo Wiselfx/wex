@@ -124,7 +124,7 @@ struct TerminalPage: View {
         .onAppear {
             server.terminals.show(block.id)
             session.onSwitchBlock = { [session] request in onSwitch(request, session.hasKeyboard?() ?? false) }
-            session.onOpenPort = { port in openPort(port) }
+            session.onOpenPort = { port, host in openPort(port, host: host) }
             session.onTouched = onTouch
             if isActive { activate() }
         }
@@ -198,11 +198,12 @@ struct TerminalPage: View {
         }
     }
 
-    /// Forwards `port` to this device and shows it in the in-app browser.
-    private func openPort(_ port: UInt16) {
+    /// Forwards `port` (on `host` as the server reaches it, else the server's loopback) to
+    /// this device and shows it in the in-app browser.
+    private func openPort(_ port: UInt16, host: String? = nil) {
         Task {
             do {
-                page = ForwardedPage(port: port, url: try await server.forward(port))
+                page = ForwardedPage(target: ForwardTarget(host: host, port: port), url: try await server.forward(port, host: host))
             } catch {
                 portError = error.localizedDescription
             }

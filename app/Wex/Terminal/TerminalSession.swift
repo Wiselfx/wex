@@ -63,7 +63,8 @@ final class TerminalSession {
     /// The keyboard was shown and not hidden on purpose since; Keep Keyboard Open restores it.
     var wantsKeyboard = false
     /// Forward a port and show it (set by the page).
-    @ObservationIgnored var onOpenPort: ((UInt16) -> Void)?
+    /// A port to forward and show: on the server's loopback, or on a host it reaches.
+    @ObservationIgnored var onOpenPort: ((UInt16, String?) -> Void)?
     /// ⌘⇧T: reopen the terminal closed last (set by the screen).
     @ObservationIgnored var onReopenClosed: (() -> Void)?
     /// The command palette was asked for (set by the screen).
@@ -105,7 +106,7 @@ final class TerminalSession {
         Task { [server] in
             do {
                 let base = try await server.forward(port)
-                forwardedPage = ForwardedPage(port: port, url: LinkTarget.rebased(url, onto: base))
+                forwardedPage = ForwardedPage(target: ForwardTarget(port: port), url: LinkTarget.rebased(url, onto: base))
             } catch {
                 downloadError = error.localizedDescription
             }

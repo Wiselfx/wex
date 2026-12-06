@@ -1,7 +1,8 @@
-//! `/api/tunnel?port=N`: one TCP connection to the server's loopback port N, carried as
-//! binary WebSocket frames, for the ports a block's programs listen on (`BlockInfo.ports`).
-//! Clients can already run commands, so any loopback port is allowed. The TCP connection is
-//! made before the upgrade: a closed port answers 502.
+//! `/api/tunnel?port=N[&host=H]`: one TCP connection to port N on the server's loopback, or
+//! on host H as the server resolves it (a machine on the server's network), carried as
+//! binary WebSocket frames. Clients can already run commands, so any port and host the
+//! server can reach is allowed. The TCP connection is made before the upgrade: a closed
+//! port or an unknown host answers 502.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -25,20 +26,44 @@ const READ_BUF: usize = 64 * 1024;
 #[derive(serde::Deserialize)]
 pub struct TunnelQuery {
     port: u16,
+    #[serde(default)]
+    host: Option<String>,
 }
+
+/// Longest host name (DNS), or an address.
+const MAX_HOST: usize = 253;
 
 pub async fn upgrade(ws: WebSocketUpgrade, Query(q): Query<TunnelQuery>) -> Response {
     if q.port == 0 {
         return (StatusCode::BAD_REQUEST, "port must be 1 to 65535").into_response();
     }
-    let tcp = match TcpStream::connect((Ipv4Addr::LOCALHOST, q.port)).await {
-        Ok(tcp) => tcp,
-        Err(_) => match TcpStream::connect((Ipv6Addr::LOCALHOST, q.port)).await {
-            Ok(tcp) => tcp,
-            Err(e) => {
-                return (StatusCode::BAD_GATEWAY, format!("port {}: {e}", q.port)).into_response();
-            }
+    let host = q.host.filter(|h| !h.is_empty());
+    if let Some(host) = &host
+        && (host.len() > MAX_HOST || host.chars().any(|c| c.is_whitespace() || c.is_control()))
+    {
+        return (StatusCode::BAD_REQUEST, "host must be a name or address").into_response();
+    }
+    let connected = match &host {
+        // `[::1]` and other bracketed IPv6 addresses arrive as written in URLs.
+        Some(host) => {
+            let host = host.trim_start_matches('[').trim_end_matches(']');
+            TcpStream::connect((host, q.port)).await
+        }
+        None => match TcpStream::connect((Ipv4Addr::LOCALHOST, q.port)).await {
+            Ok(tcp) => Ok(tcp),
+            Err(_) => TcpStream::connect((Ipv6Addr::LOCALHOST, q.port)).await,
         },
+    };
+    let tcp = match connected {
+        Ok(tcp) => tcp,
+        Err(e) => {
+            let target = host.as_deref().unwrap_or("loopback");
+            return (
+                StatusCode::BAD_GATEWAY,
+                format!("{target} port {}: {e}", q.port),
+            )
+                .into_response();
+        }
     };
     let _ = tcp.set_nodelay(true);
     ws.protocols([TUNNEL_SUBPROTOCOL])

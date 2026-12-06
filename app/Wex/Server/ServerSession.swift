@@ -33,8 +33,12 @@ final class ServerSession {
     /// The latest `block.focus`: the block to show.
     private(set) var focusRequest: FocusRequest?
     /// Server ports served on this device's loopback: server port to local port.
-    private(set) var forwardedPorts: [UInt16: UInt16] = [:]
-    @ObservationIgnored private var forwarders: [UInt16: PortForwarder] = [:]
+    var forwardedPorts: [UInt16: UInt16] {
+        Dictionary(uniqueKeysWithValues: forwards.compactMap { $0.key.host == nil ? ($0.key.port, $0.value) : nil })
+    }
+    /// Every forward and the local port serving it.
+    private(set) var forwards: [ForwardTarget: UInt16] = [:]
+    @ObservationIgnored private var forwarders: [ForwardTarget: PortForwarder] = [:]
     @ObservationIgnored private lazy var drafts: [String: String] =
         UserDefaults.standard.dictionary(forKey: draftsKey) as? [String: String] ?? [:]
     /// Blocks left with the keyboard up, for Keep Keyboard Open.
@@ -253,15 +257,17 @@ final class ServerSession {
 
     /// Serves server port `port` on this device's loopback (the same number when free) and
     /// returns its local address.
-    func forward(_ port: UInt16) async throws -> URL {
+    /// With `host`, the port is on that machine as the server reaches it.
+    func forward(_ port: UInt16, host: String? = nil) async throws -> URL {
+        let target = ForwardTarget(host: host.flatMap { $0.isEmpty ? nil : $0 }, port: port)
         let local: UInt16
-        if let existing = forwardedPorts[port] {
+        if let existing = forwards[target] {
             local = existing
         } else {
-            let forwarder = PortForwarder(endpoint: endpoint, remotePort: port)
+            let forwarder = PortForwarder(endpoint: endpoint, remotePort: port, remoteHost: target.host)
             local = try await forwarder.start()
-            forwarders[port] = forwarder
-            forwardedPorts[port] = local
+            forwarders[target] = forwarder
+            forwards[target] = local
         }
         guard let url = URL(string: "http://127.0.0.1:\(local)/") else { throw ClientError.badEndpoint }
         return url
@@ -270,11 +276,11 @@ final class ServerSession {
     /// Listens again for forwards whose listener the system ended while the app was
     /// suspended; a forward that can't listen again is dropped.
     func resumeForwarding() async {
-        for (port, forwarder) in forwarders {
+        for (target, forwarder) in forwarders {
             do {
-                forwardedPorts[port] = try await forwarder.resume()
+                forwards[target] = try await forwarder.resume()
             } catch {
-                stopForwarding(port)
+                stopForwarding(target)
             }
         }
     }
@@ -292,12 +298,11 @@ final class ServerSession {
 
     private var draftsKey: String { "drafts.\(host.id.uuidString)" }
 
-    /// Stops serving `port`, or every forwarded port.
-    func stopForwarding(_ port: UInt16? = nil) {
-        let ports = port.map { [$0] } ?? Array(forwarders.keys)
-        for port in ports {
-            forwarders.removeValue(forKey: port)?.stop()
-            forwardedPorts[port] = nil
+    /// Stops serving `target`, or every forward.
+    func stopForwarding(_ target: ForwardTarget? = nil) {
+        for target in target.map({ [$0] }) ?? Array(forwarders.keys) {
+            forwarders.removeValue(forKey: target)?.stop()
+            forwards[target] = nil
         }
     }
 
