@@ -77,6 +77,7 @@ final class TerminalSession {
     @ObservationIgnored private let server: ServerSession
     @ObservationIgnored private let block: BlockID
     @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var pendingResize: Task<Void, Never>?
     @ObservationIgnored private let keys = try? KeyEncoder()
 
     var mirror: BlockMirror { link.mirror }
@@ -126,14 +127,24 @@ final class TerminalSession {
     }
 
     /// The view's grid changed: attach on first layout (at that size), resize afterwards.
+    /// The view's grid changed. The first size attaches at once; later sizes reach the
+    /// server once they have held for ``resizeSettle``, so a keyboard animation, a rotation
+    /// or a divider drag resizes the program once, not on every frame.
     func gridChanged(to size: TerminalSize) {
         guard size.cols > 0, size.rows > 0 else { return }
         if running == nil {
             running = Task { [link] in await link.run(size: size) }
-        } else {
+            return
+        }
+        pendingResize?.cancel()
+        pendingResize = Task { [link] in
+            try? await Task.sleep(for: Self.resizeSettle)
+            guard !Task.isCancelled else { return }
             link.resize(to: size)
         }
     }
+
+    private static let resizeSettle = Duration.milliseconds(120)
 
     /// The app became active: reconnect now rather than after backoff.
     func resume() {
