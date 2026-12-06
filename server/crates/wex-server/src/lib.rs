@@ -9,6 +9,7 @@ pub mod config;
 pub mod download;
 pub mod events;
 pub mod host;
+pub mod idempotency;
 pub mod layout;
 pub mod persist;
 pub mod ports;
@@ -42,6 +43,8 @@ pub struct App {
     pub events: Arc<events::Events>,
     pub host: host::Host,
     pub tickets: tickets::Tickets,
+    /// Responses of create calls by key, for safe retries.
+    pub idempotency: idempotency::Idempotency,
     pub uploads: upload::Uploads,
     pub downloads: download::Downloads,
     pub hostname: String,
@@ -60,6 +63,7 @@ impl App {
             config,
             events,
             tickets: tickets::Tickets::default(),
+            idempotency: Default::default(),
             hostname: hostname(),
             url: Default::default(),
         })

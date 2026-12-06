@@ -133,6 +133,15 @@ no window (detached) and keep running.
 | `session.move_block` | `session`, `block`, `anchor` (a block), `direction?` (default `horizontal`), `side?`, `ratio?` | `{}` |
 | `session.detach_block` | `session`, `block` | `{}` |
 
+`block.create`, `session.create`, `session.new_window` and `session.new_split` take an
+optional `idempotency_key` (a string of at most 128 bytes; longer: `bad_request`, nothing
+created). A later call to the same method with the same key creates nothing and returns the
+first call's result, so a client that lost the answer to a timeout or a dropped connection
+can send the request again. Only successes are remembered; a failed call runs again. Keys
+are compared alone, never the rest of the request. They live in memory for 10 minutes, at
+most 1024 of them, and are forgotten when the server restarts. A replayed result says what
+the first call did, not what exists now. An absent or empty key asks for nothing.
+
 `layout` describes new blocks: `{"block": {command?, cwd?, env?, name?}}` or `{"split":
 {direction, ratio?, before, after}}`, nested; 16 blocks per window at most. Every block of a
 layout starts, or none does. `size` applies to each new block until a client resizes it

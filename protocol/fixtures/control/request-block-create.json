@@ -7,6 +7,7 @@
     "env": {
       "LANG": "en_US.UTF-8"
     },
+    "idempotency_key": "0198c3a2-7e41-7d2a-9f00-3c5b2a1d4e6f",
     "rows": 24
   }
 }

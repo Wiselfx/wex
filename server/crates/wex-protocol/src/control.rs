@@ -267,6 +267,10 @@ pub struct BlockCreate {
     pub env: BTreeMap<String, String>,
     pub cols: u16,
     pub rows: u16,
+    /// Retrying with the same key returns the first call's response instead of creating
+    /// again (see `docs/protocol.md`, idempotency). At most 128 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -540,6 +544,7 @@ mod tests {
         let req = Request {
             id: 3,
             call: Call::BlockCreate(BlockCreate {
+                idempotency_key: None,
                 cols: 80,
                 rows: 24,
                 ..Default::default()

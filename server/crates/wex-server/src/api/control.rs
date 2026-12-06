@@ -145,10 +145,14 @@ async fn handle(
             Ok(h) => Response::ok(id, &h.info()),
             Err(e) => host_error(id, e),
         },
-        Call::BlockCreate(c) => match app.host.create(c) {
-            Ok(info) => Response::ok(id, &info),
-            Err(e) => host_error(id, e),
-        },
+        Call::BlockCreate(c) => {
+            let key = c.idempotency_key.clone();
+            app.idempotency
+                .run(method, key, id, || match app.host.create(c) {
+                    Ok(info) => Response::ok(id, &info),
+                    Err(e) => host_error(id, e),
+                })
+        }
         Call::BlockClose(r) => match app.host.close(
             r.block,
             std::time::Duration::from_secs(r.undoable_for_secs.unwrap_or(0).into()),
@@ -191,7 +195,11 @@ async fn handle(
                 sessions: app.host.sessions(|s| Ok(s.list())).unwrap_or_default(),
             },
         ),
-        Call::SessionCreate(r) => reply(id, session_create(app, r)),
+        Call::SessionCreate(r) => {
+            let key = r.idempotency_key.clone();
+            app.idempotency
+                .run(method, key, id, || reply(id, session_create(app, r)))
+        }
         Call::SessionDestroy(r) => reply(
             id,
             app.host.sessions(|s| s.destroy(r.session)).map(|blocks| {
@@ -203,8 +211,16 @@ async fn handle(
         Call::SessionSetLabel(r) => {
             done(id, app.host.sessions(|s| s.set_label(r.session, &r.label)))
         }
-        Call::SessionNewWindow(r) => reply(id, new_window(app, r)),
-        Call::SessionNewSplit(r) => reply(id, new_split(app, r)),
+        Call::SessionNewWindow(r) => {
+            let key = r.idempotency_key.clone();
+            app.idempotency
+                .run(method, key, id, || reply(id, new_window(app, r)))
+        }
+        Call::SessionNewSplit(r) => {
+            let key = r.idempotency_key.clone();
+            app.idempotency
+                .run(method, key, id, || reply(id, new_split(app, r)))
+        }
         Call::SessionCloseWindow(r) => reply(
             id,
             app.host

@@ -337,6 +337,7 @@ impl Host {
         match input {
             LayoutInput::Block(spec) => {
                 let info = self.create(BlockCreate {
+                    idempotency_key: None,
                     command: spec.command.clone(),
                     cwd: spec.cwd.clone(),
                     env: spec.env.clone(),

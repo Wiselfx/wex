@@ -7,11 +7,11 @@ import WexProtocol
 extension ServerSession {
     /// A session with one window and one shell; returns that block.
     func createSession(label: String? = nil, cwd: String? = nil) async throws -> BlockInfo {
-        let control = try requireControl()
-        let view = try await control.call(
-            .sessionCreate(SessionCreate(label: label, layout: .block(BlockSpec(command: host.startupWords, cwd: cwd)))),
-            returning: SessionView.self
-        )
+        let view = try await create({ key in
+            .sessionCreate(SessionCreate(
+                label: label, layout: .block(BlockSpec(command: host.startupWords, cwd: cwd)), idempotencyKey: key
+            ))
+        }, returning: SessionView.self)
         store(view)
         guard let block = view.windows.first?.focusedBlock else {
             throw ClientError.protocolViolation("a new session without a window")
@@ -22,11 +22,11 @@ extension ServerSession {
     /// A window with one shell in `session`, made active; returns the block. The shell
     /// starts in `cwd`, else the server's default.
     func newWindow(in session: SessionID, cwd: String? = nil) async throws -> BlockInfo {
-        let control = try requireControl()
-        let result = try await control.call(
-            .sessionNewWindow(NewWindow(session: session, layout: .block(BlockSpec(command: host.startupWords, cwd: cwd)))),
-            returning: NewBlocksResult.self
-        )
+        let result = try await create({ key in
+            .sessionNewWindow(NewWindow(
+                session: session, layout: .block(BlockSpec(command: host.startupWords, cwd: cwd)), idempotencyKey: key
+            ))
+        }, returning: NewBlocksResult.self)
         return try await started(result, in: session)
     }
 
@@ -35,14 +35,13 @@ extension ServerSession {
         guard let place = self.place(of: block) else {
             throw ClientError.protocolViolation("the terminal is in no window")
         }
-        let control = try requireControl()
-        let result = try await control.call(
+        let cwd = directory(of: block)
+        let result = try await create({ key in
             .sessionNewSplit(NewSplit(
                 session: place.session.id, anchor: block, direction: direction, side: side,
-                layout: .block(BlockSpec(command: host.startupWords, cwd: directory(of: block))), focus: true
-            )),
-            returning: NewBlocksResult.self
-        )
+                layout: .block(BlockSpec(command: host.startupWords, cwd: cwd)), focus: true, idempotencyKey: key
+            ))
+        }, returning: NewBlocksResult.self)
         return try await started(result, in: place.session.id)
     }
 

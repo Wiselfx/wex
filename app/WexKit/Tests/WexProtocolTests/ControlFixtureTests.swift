@@ -15,7 +15,7 @@ struct ControlFixtureTests {
         let cases: [(String, ControlRequest)] = [
             ("request-hello", .init(id: 1, call: .hello(Hello(client: Software(name: "wex-ios", version: "0.1.0"))))),
             ("request-block-list", .init(id: 2, call: .blockList)),
-            ("request-block-create", .init(id: 3, call: .blockCreate(BlockCreate(cwd: "/home/me", env: ["LANG": "en_US.UTF-8"], cols: 80, rows: 24)))),
+            ("request-block-create", .init(id: 3, call: .blockCreate(BlockCreate(cwd: "/home/me", env: ["LANG": "en_US.UTF-8"], cols: 80, rows: 24, idempotencyKey: "0198c3a2-7e41-7d2a-9f00-3c5b2a1d4e6f")))),
             ("request-block-attach", .init(id: 4, call: .blockAttach(BlockAttach(block: block, size: TerminalSize(cols: 46, rows: 30, cellWidthPx: 17, cellHeightPx: 36))))),
             ("request-block-rename", .init(id: 9, call: .blockRename(BlockRename(block: block, name: "build")))),
             ("request-block-upload", .init(id: 10, call: .blockUpload(BlockUpload(block: block, name: "shot.png", size: 48213)))),

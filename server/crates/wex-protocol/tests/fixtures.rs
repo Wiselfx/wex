@@ -96,6 +96,7 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             v(&Request {
                 id: 3,
                 call: Call::BlockCreate(BlockCreate {
+                    idempotency_key: Some("0198c3a2-7e41-7d2a-9f00-3c5b2a1d4e6f".into()),
                     command: vec![],
                     cwd: Some("/home/me".into()),
                     env,
@@ -338,6 +339,7 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             v(&Request {
                 id: 30,
                 call: Call::SessionCreate(SessionCreate {
+                    idempotency_key: None,
                     label: Some("api".into()),
                     layout: Some(LayoutInput::Split(Box::new(SplitInput {
                         direction: SplitDirection::Horizontal,
@@ -362,6 +364,7 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
             v(&Request {
                 id: 31,
                 call: Call::SessionNewSplit(NewSplit {
+                    idempotency_key: None,
                     session: session(),
                     anchor: Some(block().to_string()),
                     window: None,

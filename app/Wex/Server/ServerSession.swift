@@ -234,8 +234,9 @@ final class ServerSession {
     }
 
     func createBlock(cwd: String? = nil, cols: UInt16 = 80, rows: UInt16 = 24) async throws -> BlockInfo {
-        let control = try requireControl()
-        let info = try await control.call(.blockCreate(BlockCreate(command: host.startupWords, cwd: cwd, cols: cols, rows: rows)), returning: BlockInfo.self)
+        let info = try await create({ key in
+            .blockCreate(BlockCreate(command: host.startupWords, cwd: cwd, cols: cols, rows: rows, idempotencyKey: key))
+        }, returning: BlockInfo.self)
         upsert(info)
         return info
     }

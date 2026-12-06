@@ -164,6 +164,10 @@ pub struct SessionCreate {
     /// Size of each new block until a client resizes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<GridSize>,
+    /// Retrying with the same key returns the first call's response instead of creating
+    /// again (see `docs/protocol.md`, idempotency). At most 128 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 /// Columns and rows.
@@ -191,6 +195,10 @@ pub struct NewWindow {
     pub focus: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<GridSize>,
+    /// Retrying with the same key returns the first call's response instead of creating
+    /// again (see `docs/protocol.md`, idempotency). At most 128 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -213,6 +221,10 @@ pub struct NewSplit {
     pub focus: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<GridSize>,
+    /// Retrying with the same key returns the first call's response instead of creating
+    /// again (see `docs/protocol.md`, idempotency). At most 128 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 /// Blocks a `new_window` or `new_split` started, in layout order.

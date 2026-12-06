@@ -15,8 +15,9 @@ public struct NewSplit: Hashable, Sendable, Encodable {
     public init(
         session: SessionID, anchor: BlockID? = nil, window: WindowID? = nil, direction: SplitDirection,
         side: SplitSide = .after, ratio: Double? = nil, layout: LayoutInput = .shell, focus: Bool = false,
-        size: GridSize? = nil
+        size: GridSize? = nil, idempotencyKey: String? = nil
     ) {
+        self.idempotencyKey = idempotencyKey
         self.session = session
         self.anchor = anchor?.rawValue
         self.window = window
@@ -26,5 +27,13 @@ public struct NewSplit: Hashable, Sendable, Encodable {
         self.layout = layout
         self.focus = focus
         self.size = size
+    }
+
+    /// The same key on a retry returns the first call's response instead of creating again.
+    public var idempotencyKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case session, anchor, window, direction, side, ratio, layout, focus, size
+        case idempotencyKey = "idempotency_key"
     }
 }

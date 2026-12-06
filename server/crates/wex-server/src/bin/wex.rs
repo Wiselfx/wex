@@ -244,6 +244,7 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
             };
             let result = client
                 .call(Call::BlockCreate(BlockCreate {
+                    idempotency_key: None,
                     command,
                     cwd: cwd.map(|d| d.to_string_lossy().into_owned()),
                     env: BTreeMap::new(),
@@ -344,6 +345,7 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
             let ratio = if before { size } else { 1.0 - size };
             let result = client
                 .call(Call::SessionNewSplit(NewSplit {
+                    idempotency_key: None,
                     session: view.id,
                     anchor: Some(info.id.to_string()),
                     window: None,
@@ -366,6 +368,7 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
             let session = pick_session(&mut client, session).await?;
             let result = client
                 .call(Call::SessionNewWindow(NewWindow {
+                    idempotency_key: None,
                     session,
                     label,
                     layout: block_spec.layout(),
@@ -421,6 +424,7 @@ async fn session_command(client: &mut Client, command: SessionCommand) -> anyhow
         SessionCommand::New { label, block_spec } => {
             let result = client
                 .call(Call::SessionCreate(SessionCreate {
+                    idempotency_key: None,
                     label,
                     layout: Some(block_spec.layout()),
                     size: None,
