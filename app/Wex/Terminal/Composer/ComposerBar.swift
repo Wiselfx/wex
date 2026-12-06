@@ -54,6 +54,19 @@ struct ComposerBar: View {
                     .buttonStyle(.borderless)
                     .frame(width: 36, height: 36)
                     .disabled(!session.canSendDraft)
+                    .overlay {
+                        // Uploads still running: the share of their bytes sent, around Send.
+                        if let progress = uploadProgress {
+                            Circle()
+                                .trim(from: 0, to: progress)
+                                .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .frame(width: 30, height: 30)
+                                .animation(Motion.fading(.linear(duration: 0.2)), value: progress)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityValue(uploadProgress.map { Text("Uploading, \($0.formatted(.percent.precision(.fractionLength(0))))") } ?? Text(""))
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }
@@ -65,6 +78,27 @@ struct ComposerBar: View {
         .onAppear { focused = true }
         .sensoryFeedback(.impact(weight: .light), trigger: session.sentDrafts)
         .attachmentPickers(source: $source) { session.attach($0) } failed: { session.uploadError = $0 }
+    }
+
+    /// Bytes uploaded over bytes to upload, while any attachment is still on its way.
+    private var uploadProgress: Double? {
+        let pending = session.attachments.filter { attachment in
+            switch attachment.state {
+            case .waiting, .uploading: true
+            case .uploaded, .failed: false
+            }
+        }
+        guard !pending.isEmpty else { return nil }
+        let total = session.attachments.reduce(0.0) { $0 + Double($1.size) }
+        guard total > 0 else { return 0 }
+        let sent = session.attachments.reduce(0.0) { sum, attachment in
+            switch attachment.state {
+            case let .uploading(fraction): sum + fraction * Double(attachment.size)
+            case .uploaded: sum + Double(attachment.size)
+            case .waiting, .failed: sum
+            }
+        }
+        return sent / total
     }
 
     private func send() {
