@@ -264,7 +264,7 @@ struct BlockListView: View {
                 .labelStyle(.iconOnly)
                 .disabled(!isConnected)
             Button(isCollapsed ? "Expand" : "Collapse", systemImage: "chevron.down") {
-                withAnimation(Motion.moving(Motion.state)) {
+                withAnimation(Motion.moving(Motion.fold)) {
                     collapsed.formSymmetricDifference([item.id])
                 }
             }
