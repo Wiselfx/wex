@@ -20,7 +20,7 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, S
     ) async {
         let info = response.notification.request.content.userInfo
         guard let host = (info["host"] as? String).flatMap(UUID.init(uuidString:)),
-              let block = (info["block"] as? String).flatMap { BlockID($0) }
+              let block = (info["block"] as? String).flatMap({ BlockID($0) })
         else { return }
         await MainActor.run {
             IntentRouter.shared.pending = TerminalRequest(host: host, block: block)
