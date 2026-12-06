@@ -22,10 +22,13 @@ enum Motion {
         styled(animation)
     }
 
+    /// Natural plays everything at this share of Snappy's speed.
+    private static let naturalSpeed = 0.75
+
     private static func styled(_ animation: Animation) -> Animation? {
         switch style {
         case .snappy: animation
-        case .natural: animation.speed(0.75)
+        case .natural: animation.speed(naturalSpeed)
         case .off: nil
         }
     }
@@ -46,6 +49,27 @@ enum Motion {
     static let notice = Animation.spring(response: 0.5, dampingFraction: 0.85)
     /// A group of rows folding open or shut, its chevron turning with it.
     static let fold = Animation.easeInOut(duration: 0.28)
+
+    // Marquee: one line of text wider than its place scrolls once, linearly, then rests.
+
+    /// Marquee travel in points per second, before the Animation setting.
+    static let marqueeSpeed: CGFloat = 22
+    /// Seconds a marquee rests at its start before moving.
+    static let marqueeHold: TimeInterval = 0.8
+    /// Points between the end of a marquee's text and its second copy.
+    static let marqueeGap: CGFloat = 14
+    /// Points of fade at each edge of a scrolling marquee.
+    static let marqueeFade: CGFloat = 5
+
+    /// Whether a marquee may move: neither Reduce Motion nor Animation Off is set.
+    static func scrolls(reduceMotion: Bool, style: AnimationStyle) -> Bool {
+        !reduceMotion && style != .off
+    }
+
+    /// Marquee travel in points per second under `style`; Natural a quarter slower.
+    static func marqueeRate(style: AnimationStyle) -> CGFloat {
+        style == .natural ? marqueeSpeed * naturalSpeed : marqueeSpeed
+    }
 }
 
 extension AnyTransition {
