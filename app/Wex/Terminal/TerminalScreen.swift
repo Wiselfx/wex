@@ -43,6 +43,9 @@ struct TerminalScreen: View {
     @State private var isConfirmingCloseSession = false
     /// How far a pull from the top bar has gone; 0 when none.
     @State private var pull: CGFloat = 0
+    /// The window position hint shows after a window switch, until this task ends.
+    @State private var positionHint: Task<Void, Never>?
+    @State private var showsPositionHint = false
     private let initial: BlockInfo
 
     init(server: ServerSession, block: BlockInfo) {
@@ -78,7 +81,9 @@ struct TerminalScreen: View {
         .overlay(alignment: .bottom) {
             if showsTaskbar {
                 WindowTaskbar(
-                    windows: place?.session.windows ?? [], current: place?.window.id, blocks: server.blocks
+                    windows: place?.session.windows ?? [], current: place?.window.id, blocks: server.blocks,
+                    panes: canvas == nil ? place?.window.layout.blocks ?? [] : [], pane: blockID,
+                    selectPane: { show($0, keepingKeyboard: hasKeyboard) }
                 ) { window in
                     show(window.focusedBlock, keepingKeyboard: hasKeyboard)
                 } newWindow: {
@@ -97,6 +102,18 @@ struct TerminalScreen: View {
             if pull > 0 {
                 PullIndicator(distance: pull)
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            if showsPositionHint, let place, place.session.windows.count > 1 {
+                WindowPositionHint(windows: place.session.windows, current: place.window.id)
+                    .padding(.top, 8)
+                    .padding(.trailing, 12)
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: place?.window.id) { old, new in
+            guard old != nil, new != nil, old != new else { return }
+            flashPositionHint()
         }
         .background {
             TopBarPull { distance in
@@ -415,6 +432,17 @@ struct TerminalScreen: View {
     }
 
     // MARK: Actions
+
+    /// Shows the window position hint for a second, then fades it.
+    private func flashPositionHint() {
+        positionHint?.cancel()
+        withAnimation(Motion.fading(.easeOut(duration: 0.15))) { showsPositionHint = true }
+        positionHint = Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.fading(.easeOut(duration: 0.3))) { showsPositionHint = false }
+        }
+    }
 
     private func perform(_ action: TerminalTitleAction) {
         switch action {
