@@ -70,9 +70,9 @@ final class ScreenTour: XCTestCase {
 
     /// The terminal on screen: a text view labelled "Terminal" (it takes keyboard input).
     /// Other panes' terminals wait off screen in the carousel.
-    private var terminal: XCUIElement {
+    @MainActor private var terminal: XCUIElement {
         let all = app.textViews.matching(identifier: "Terminal")
-        return all.allElementsBoundByIndex.first(where: \.isHittable) ?? all.firstMatch
+        return all.allElementsBoundByIndex.first { $0.isHittable } ?? all.firstMatch
     }
 
     private func tap(_ element: XCUIElement, or fallback: XCUIElement? = nil) {
