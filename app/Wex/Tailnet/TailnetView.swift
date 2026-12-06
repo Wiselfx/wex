@@ -4,17 +4,39 @@ import SwiftUI
 struct TailnetView: View {
     @Environment(Tailnet.self) private var tailnet
     @Environment(\.dismiss) private var dismiss
+    @State private var hostname = ""
+    @State private var controlURL = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Device", value: Tailnet.hostname)
                     LabeledContent("State", value: stateText)
                 } footer: {
                     Text("In-app Tailscale node. Hosts marked tailnet connect through it. No VPN profile.")
                 }
                 actions
+                Section {
+                    TextField("Device Name", text: $hostname)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("Control Server", text: $controlURL, prompt: Text("Tailscale"))
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if hostname != tailnet.hostname || controlURL != tailnet.controlURL {
+                        Button("Save") { save() }
+                            .disabled(!isValid)
+                    }
+                } header: {
+                    Text("Node")
+                } footer: {
+                    Text(nodeFooter)
+                }
+            }
+            .onAppear {
+                hostname = tailnet.hostname
+                controlURL = tailnet.controlURL
             }
             .navigationTitle("Tailnet")
             .navigationBarTitleDisplayMode(.inline)
@@ -52,6 +74,35 @@ struct TailnetView: View {
                     Task { await tailnet.stop() }
                 }
             }
+        }
+    }
+
+    private var isValid: Bool {
+        Tailnet.isValidHostname(hostname) && Tailnet.isValidControlURL(controlURL)
+    }
+
+    private var nodeFooter: String {
+        if !Tailnet.isValidHostname(hostname) {
+            return String(localized: "A device name is 1 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen.")
+        }
+        if !Tailnet.isValidControlURL(controlURL) {
+            return String(localized: "A control server is an https address, such as a Headscale server. Empty: Tailscale.")
+        }
+        return String(localized: "Changes apply when the node next starts; saving restarts a running node. A new control server needs a new login.")
+    }
+
+    /// Stores the node settings. A new control server starts from a fresh login (the old
+    /// keys belong to the old server); a running node restarts with them.
+    private func save() {
+        let restart = tailnet.state != .off
+        let newControl = controlURL.trimmingCharacters(in: .whitespaces)
+        let changesControl = newControl != tailnet.controlURL
+        tailnet.hostname = hostname
+        tailnet.controlURL = newControl
+        Task {
+            if restart { await tailnet.stop() }
+            if changesControl { tailnet.forgetLogin() }
+            if restart { tailnet.start() }
         }
     }
 

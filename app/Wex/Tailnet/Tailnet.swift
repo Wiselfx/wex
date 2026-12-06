@@ -15,7 +15,33 @@ import WexClient
 @MainActor
 @Observable
 final class Tailnet {
-    static let hostname = "wex-iphone"
+    static let defaultHostname = "wex-iphone"
+
+    /// The device's name on the tailnet (a DNS label). Takes effect at the next start.
+    var hostname: String = UserDefaults.standard.string(forKey: Tailnet.hostnameKey) ?? Tailnet.defaultHostname {
+        didSet { UserDefaults.standard.set(hostname, forKey: Self.hostnameKey) }
+    }
+    /// The coordination server; empty: Tailscale's. Takes effect at the next start.
+    var controlURL: String = UserDefaults.standard.string(forKey: Tailnet.controlURLKey) ?? "" {
+        didSet { UserDefaults.standard.set(controlURL, forKey: Self.controlURLKey) }
+    }
+    private static let hostnameKey = "tailnet.hostname"
+    private static let controlURLKey = "tailnet.controlURL"
+
+    /// Whether `name` can be a device name: 1 to 63 lowercase letters, digits and hyphens,
+    /// not starting or ending with a hyphen.
+    static func isValidHostname(_ name: String) -> Bool {
+        guard (1...63).contains(name.count), name.first != "-", name.last != "-" else { return false }
+        return name.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") }
+    }
+
+    /// Whether `url` can be a control server: empty, or an https address with a host.
+    static func isValidControlURL(_ url: String) -> Bool {
+        let trimmed = url.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return true }
+        guard let parsed = URL(string: trimmed), parsed.scheme == "https", parsed.host() != nil else { return false }
+        return true
+    }
 
     private(set) var state: TailnetState = .off {
         didSet {
@@ -43,10 +69,11 @@ final class Tailnet {
         state = .starting
         do {
             let configuration = Configuration(
-                hostName: Self.hostname,
+                hostName: Self.isValidHostname(hostname) ? hostname : Self.defaultHostname,
                 path: try Self.stateDirectory().path,
                 authKey: nil,
-                controlURL: kDefaultControlURL,
+                controlURL: Self.isValidControlURL(controlURL) && !controlURL.isEmpty
+                    ? controlURL.trimmingCharacters(in: .whitespaces) : kDefaultControlURL,
                 ephemeral: false
             )
             node = try TailscaleNode(config: configuration, logger: nil)
@@ -66,6 +93,12 @@ final class Tailnet {
         try? await node?.close()
         node = nil
         state = .off
+    }
+
+    /// Deletes the node's keys and login, for a new control server. Only while stopped.
+    func forgetLogin() {
+        guard node == nil, let directory = try? Self.stateDirectory() else { return }
+        try? FileManager.default.removeItem(at: directory)
     }
 
     /// A URLSession through the node. Starts the node if needed and waits up to 20 s for it.
@@ -107,7 +140,7 @@ final class Tailnet {
                 switch status.backend {
                 case .running:
                     if session == nil { session = try await Self.makeSession(node) }
-                    state = .running(name: status.dnsName ?? Self.hostname)
+                    state = .running(name: status.dnsName ?? hostname)
                 case .needsLogin:
                     state = status.authURL.map(TailnetState.needsLogin) ?? .starting
                 case .needsMachineAuth:
