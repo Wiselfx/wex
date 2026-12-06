@@ -512,7 +512,10 @@ final class ServerSession {
             try await reloadSession(id)
         case let .sessionDestroyed(id):
             sessions.removeAll { $0.id == id }
-        case .blockBell, .unknown:
+        case let .blockBell(id):
+            // A bell in a terminal on screen rings there; elsewhere it marks the terminal.
+            if !isShown(id) { markUnread(id) }
+        case .unknown:
             break
         }
     }

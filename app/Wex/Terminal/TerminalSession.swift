@@ -248,12 +248,36 @@ final class TerminalSession {
 
     /// Pastes clipboard text, or holds it in ``unsafePaste`` for confirmation when it has
     /// line breaks and bracketed paste is off.
+    /// Longest paste, in UTF-8 bytes: the most input held while the link is down. Longer
+    /// text belongs in a file (Insert File).
+    static let pasteLimit = 1 << 20
+
+    /// Why a paste was refused, for the alert.
+    var pasteError: String?
+
+    /// Pastes clipboard text, holding it for confirmation when it could act by itself:
+    /// several lines into a program that reads them as typing, or control characters
+    /// (which the paste encoding turns into spaces, so the text differs from what was copied).
     func pasteClipboard(_ text: String) {
+        let size = text.utf8.count
+        guard size <= Self.pasteLimit else {
+            let shown = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+            let limit = ByteCountFormatter.string(fromByteCount: Int64(Self.pasteLimit), countStyle: .file)
+            pasteError = String(localized: "\(shown) is more than the \(limit) a paste may be. Insert it as a file instead.")
+            return
+        }
         let bracketed = mirror.terminal?.decMode(2004) ?? false
-        if !bracketed, text.contains(where: \.isNewline) {
+        if !bracketed && text.contains(where: \.isNewline) || Self.hasControlCharacters(text) {
             unsafePaste = text
         } else {
             paste(text)
+        }
+    }
+
+    /// Control characters other than tab and line breaks.
+    static func hasControlCharacters(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            scalar.properties.generalCategory == .control && !["\t", "\n", "\r"].contains(scalar)
         }
     }
 

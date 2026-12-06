@@ -9,6 +9,7 @@ import SwiftUI
 final class ServerHub {
     private(set) var sessions: [UUID: ServerSession] = [:]
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var tailnet: Tailnet?
 
     /// Starts sessions for new or changed servers and stops those of removed ones.
@@ -30,7 +31,24 @@ final class ServerHub {
     }
 
     /// Back in front: every session probes its link and re-listens for its forwards.
+    /// Leaving the front: asks the system for its short background time (about half a
+    /// minute), so connections and forwards outlive a quick switch to another app. Ended on
+    /// return, or when the time runs out.
+    func beginBackgroundGrace() {
+        guard backgroundTask == .invalid, !sessions.isEmpty else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Wex connections") { [weak self] in
+            MainActor.assumeIsolated { self?.endBackgroundGrace() }
+        }
+    }
+
+    func endBackgroundGrace() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
     func resume() {
+        endBackgroundGrace()
         for session in sessions.values {
             session.terminals.resume()
             Task {

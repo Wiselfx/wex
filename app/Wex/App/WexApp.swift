@@ -42,6 +42,7 @@ struct WexApp: App {
             if running { hub.reconnectNow() }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { hub.beginBackgroundGrace() }
             guard phase == .active else { return }
             tailnet.resume()
             hub.resume()

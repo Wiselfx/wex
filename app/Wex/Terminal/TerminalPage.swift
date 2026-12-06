@@ -97,11 +97,19 @@ struct TerminalPage: View {
         } message: {
             Text(session.uploadError ?? "")
         }
-        .alert("Paste Multiple Lines?", isPresented: hasUnsafePaste) {
+        .alert(hasControlCharacters ? "Paste Text with Control Characters?" : "Paste Multiple Lines?", isPresented: hasUnsafePaste) {
             Button("Paste") { session.confirmUnsafePaste() }
             Button("Cancel", role: .cancel) { session.unsafePaste = nil }
         } message: {
-            Text("The program reads pasted text as typing, so each of the \(lineCount) lines may run as a command.")
+            if hasControlCharacters {
+                Text("The copied text holds control characters, such as escape sequences. The paste turns them into spaces, so what arrives differs from what was copied.")
+            } else {
+                Text("The program reads pasted text as typing, so each of the \(lineCount) lines may run as a command.")
+            }
+        }
+        .alert("Not Pasted", isPresented: hasPasteError) {
+        } message: {
+            Text(session.pasteError ?? "")
         }
         .onChange(of: session.forwardedPage) { _, requested in
             guard let requested else { return }
@@ -218,6 +226,14 @@ struct TerminalPage: View {
         Binding { session.unsafePaste != nil } set: { if !$0 { session.unsafePaste = nil } }
     }
 
+    private var hasControlCharacters: Bool {
+        session.unsafePaste.map(TerminalSession.hasControlCharacters) ?? false
+    }
+
+    private var hasPasteError: Binding<Bool> {
+        Binding { session.pasteError != nil } set: { if !$0 { session.pasteError = nil } }
+    }
+
     private var lineCount: Int {
         (session.unsafePaste ?? "").split(whereSeparator: \.isNewline).count
     }
@@ -248,7 +264,18 @@ struct TerminalPage: View {
         case .reconnecting:
             // Shown only if the stream stays down a moment, so a quick reconnect doesn't flash.
             DelayedAppearance(delay: .milliseconds(800)) {
-                notice("Reconnecting…", systemImage: "arrow.clockwise")
+                Button {
+                    server.reconnectNow()
+                    session.resume()
+                } label: {
+                    notice(
+                        server.isOnline ? "Reconnecting… Tap to retry now" : "No network. Reconnects when it returns",
+                        systemImage: server.isOnline ? "arrow.clockwise" : "wifi.slash"
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!server.isOnline)
+                .accessibilityHint(server.isOnline ? "Retries the connection now." : "")
             }
         case let .exited(code):
             notice("Exited with code \(code)", systemImage: "stop.circle")
