@@ -116,7 +116,7 @@ struct TerminalScreen: View {
                 WindowPositionHint(windows: place.session.windows, current: place.window.id)
                     .padding(.top, 8)
                     .padding(.trailing, 12)
-                    .transition(.opacity)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .topTrailing)))
             }
         }
         .onChange(of: place?.window.id) { old, new in
@@ -469,14 +469,15 @@ struct TerminalScreen: View {
 
     // MARK: Actions
 
-    /// Shows the window position hint for a second, then fades it.
+    /// Shows the window position hint (fading and growing in) for 1.1 s, then takes it
+    /// away the same way.
     private func flashPositionHint() {
         positionHint?.cancel()
-        withAnimation(Motion.fading(.easeOut(duration: 0.15))) { showsPositionHint = true }
+        withAnimation(Motion.fading(.easeOut(duration: 0.25))) { showsPositionHint = true }
         positionHint = Task {
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .milliseconds(1100))
             guard !Task.isCancelled else { return }
-            withAnimation(Motion.fading(.easeOut(duration: 0.3))) { showsPositionHint = false }
+            withAnimation(Motion.fading(.easeOut(duration: 0.25))) { showsPositionHint = false }
         }
     }
 
