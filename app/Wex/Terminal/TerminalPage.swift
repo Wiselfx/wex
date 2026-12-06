@@ -63,8 +63,8 @@ struct TerminalPage: View {
                             DownloadBanner(name: name, progress: session.downloadProgress) { session.cancelDownload() }
                         }
                     }
-                    .animation(Motion.fading(.snappy), value: session.inserting.isEmpty)
-                    .animation(Motion.fading(.snappy), value: session.downloading)
+                    .animation(Motion.fading(Motion.state), value: session.inserting.isEmpty)
+                    .animation(Motion.fading(Motion.state), value: session.downloading)
                 }
             if session.isComposing {
                 ComposerBar(session: session)
@@ -72,7 +72,7 @@ struct TerminalPage: View {
                     .transition(.moving(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
-        .animation(Motion.fading(.smooth(duration: 0.25)), value: session.isComposing)
+        .animation(Motion.fading(Motion.screen), value: session.isComposing)
         .background(Color(theme.background))
         .attachmentPickers(source: $session.insertSource) { attachments in
             Task { await session.insert(attachments) }

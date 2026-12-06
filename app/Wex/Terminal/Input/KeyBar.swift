@@ -106,7 +106,7 @@ struct KeyBar: View {
     /// Collapses or expands its group's keys, which follow it.
     private func groupCap(_ title: String, item: KeyBarLayout.Key, isCollapsed: Bool) -> some View {
         Button {
-            withAnimation(Motion.moving(.snappy(duration: 0.2))) {
+            withAnimation(Motion.moving(Motion.state)) {
                 settings.keyBarLayout.collapsed.formSymmetricDifference([item])
             }
         } label: {

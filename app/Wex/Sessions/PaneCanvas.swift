@@ -54,8 +54,8 @@ struct PaneCanvas<Pane: View>: View {
             .coordinateSpace(.named(PaneCanvasSpace.name))
         }
         .background(Color(uiColor: .secondarySystemBackground))
-        .animation(Motion.moving(.snappy(duration: 0.3)), value: window.layout)
-        .animation(Motion.moving(.snappy(duration: 0.3)), value: window.zoomedBlock)
+        .animation(Motion.moving(Motion.screen), value: window.layout)
+        .animation(Motion.moving(Motion.screen), value: window.zoomedBlock)
     }
 
     private func tile(_ block: BlockID, size: CGSize, showsHeader: Bool, isZoomed: Bool) -> some View {
@@ -85,7 +85,7 @@ struct PaneCanvas<Pane: View>: View {
                     .transition(.opacity)
             }
         }
-        .animation(Motion.fading(.snappy(duration: 0.2)), value: dropZones[block])
+        .animation(Motion.fading(Motion.fade), value: dropZones[block])
         .onDrop(of: [.plainText], delegate: PaneDropDelegate(target: block, size: size, zone: zone(of: block)) { dragged, zone in
             act(.drop(dragged, onto: block, zone))
         })

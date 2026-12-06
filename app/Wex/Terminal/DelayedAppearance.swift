@@ -15,7 +15,7 @@ struct DelayedAppearance<Content: View>: View {
         }
         .task {
             guard (try? await Task.sleep(for: delay)) != nil else { return }
-            withAnimation(Motion.fading(.default)) { isVisible = true }
+            withAnimation(Motion.fading(Motion.fade)) { isVisible = true }
         }
     }
 }

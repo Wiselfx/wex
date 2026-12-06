@@ -3,7 +3,7 @@ import UIKit
 
 /// The app's animations under the Animation setting and the system's Reduce Motion.
 ///
-/// Animation Off: nothing animates. Natural: eased, a little slower. Reduce Motion: what
+/// Animation Off: nothing animates. Natural: the same motion, a quarter slower. Reduce Motion: what
 /// moves, slides or zooms becomes a cross-fade, and layout changes happen at once.
 enum Motion {
     @MainActor static var isReduced: Bool { UIAccessibility.isReduceMotionEnabled }
@@ -25,10 +25,21 @@ enum Motion {
     private static func styled(_ animation: Animation) -> Animation? {
         switch style {
         case .snappy: animation
-        case .natural: .smooth(duration: 0.4)
+        case .natural: animation.speed(0.75)
         case .off: nil
         }
     }
+
+    // Kinds of motion. Each change uses the one for what it is, so the app moves alike.
+
+    /// Screens and pages arriving, bars sliding in or out: critically damped, no overshoot.
+    static let screen = Animation.spring(response: 0.34, dampingFraction: 1)
+    /// A state change inside a view (selection, segments, folding): quick, settles softly.
+    static let state = Animation.spring(response: 0.3, dampingFraction: 0.9)
+    /// Content appearing, disappearing or swapping in place.
+    static let fade = Animation.easeOut(duration: 0.18)
+    /// Lists inserting, removing and reordering rows.
+    static let list = Animation.spring(response: 0.5, dampingFraction: 0.85)
 }
 
 extension AnyTransition {

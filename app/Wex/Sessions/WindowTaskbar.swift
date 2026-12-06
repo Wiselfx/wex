@@ -55,9 +55,9 @@ struct WindowTaskbar: View {
             }
         }
         .frame(height: Self.height)
-        .animation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.9)), value: current)
-        .animation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.9)), value: windows.map(\.id))
-        .animation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.9)), value: pane)
+        .animation(Motion.moving(Motion.state), value: current)
+        .animation(Motion.moving(Motion.state), value: windows.map(\.id))
+        .animation(Motion.moving(Motion.state), value: pane)
     }
 
     private func item(_ window: WindowView) -> some View {

@@ -97,7 +97,7 @@ struct TerminalScreen: View {
                 .transition(.moving(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
-        .animation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.9)), value: showsTaskbar)
+        .animation(Motion.moving(Motion.screen), value: showsTaskbar)
         .overlay(alignment: .top) {
             if pull > 0 {
                 PullIndicator(distance: pull)
@@ -130,7 +130,7 @@ struct TerminalScreen: View {
                 show(reopened.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
             } failed: { actionError = $0.localizedDescription }
         }
-        .animation(Motion.fading(.snappy), value: server.lastClosed)
+        .animation(Motion.fading(Motion.state), value: server.lastClosed)
         .onChange(of: blockID, initial: true) { history.visit(blockID) }
         .userActivity(TerminalActivity.type) { activity in
             TerminalActivity.describe(activity, host: server.host, block: block)
@@ -541,7 +541,7 @@ struct TerminalScreen: View {
         forward = (ids.firstIndex(of: id) ?? 0) > (ids.firstIndex(of: blockID) ?? 0)
         opensKeyboard = keepingKeyboard
         UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(Motion.fading(.smooth(duration: 0.3))) { blockID = id }
+        withAnimation(Motion.fading(Motion.screen)) { blockID = id }
         // The window's focus follows, for other devices and for coming back.
         Task { try? await server.focus(id) }
     }

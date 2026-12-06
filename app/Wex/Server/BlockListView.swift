@@ -102,8 +102,8 @@ struct BlockListView: View {
                 }
             }
         }
-        .animation(Motion.fading(.default), value: session.blocks.map(\.id))
-        .animation(Motion.fading(.default), value: session.sessions)
+        .animation(Motion.fading(Motion.list), value: session.blocks.map(\.id))
+        .animation(Motion.fading(Motion.list), value: session.sessions)
         .overlay {
             if isConnected, session.blocks.isEmpty {
                 ContentUnavailableView {
@@ -116,7 +116,7 @@ struct BlockListView: View {
         .overlay(alignment: .bottom) {
             UndoCloseBanner(server: session, failed: show)
         }
-        .animation(Motion.fading(.snappy), value: session.lastClosed)
+        .animation(Motion.fading(Motion.state), value: session.lastClosed)
         .navigationTitle(host.name)
         .navigationDestination(item: $openBlock) { block in
             TerminalScreen(server: session, block: block)
@@ -264,7 +264,7 @@ struct BlockListView: View {
                 .labelStyle(.iconOnly)
                 .disabled(!isConnected)
             Button(isCollapsed ? "Expand" : "Collapse", systemImage: "chevron.down") {
-                withAnimation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.9))) {
+                withAnimation(Motion.moving(Motion.state)) {
                     collapsed.formSymmetricDifference([item.id])
                 }
             }
@@ -367,7 +367,7 @@ struct BlockListView: View {
     /// Shows only what has something to report; the count of what needs the user rides on it.
     private var activityFilter: some View {
         Button(onlyActivity ? "Show All" : "Show Only Activity", systemImage: onlyActivity ? "eye.fill" : "eye") {
-            withAnimation(Motion.fading(.easeOut(duration: 0.2))) { onlyActivity.toggle() }
+            withAnimation(Motion.fading(Motion.fade)) { onlyActivity.toggle() }
         }
         .badge(attentionCount)
         .accessibilityValue(attentionCount > 0 ? Text("\(attentionCount) need attention") : Text(""))

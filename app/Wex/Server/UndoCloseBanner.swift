@@ -42,7 +42,7 @@ struct UndoCloseBanner: View {
             .task(id: closed.id) {
                 try? await Task.sleep(for: Self.shown)
                 guard !Task.isCancelled, server.lastClosed == closed else { return }
-                withAnimation(Motion.fading(.snappy)) { server.lastClosed = nil }
+                withAnimation(Motion.fading(Motion.state)) { server.lastClosed = nil }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAction(named: "Dismiss") { server.lastClosed = nil }
@@ -62,7 +62,7 @@ struct UndoCloseBanner: View {
             .onEnded { value in
                 let predicted = value.predictedEndTranslation
                 let far = abs(predicted.width) > 120 || (edge == .bottom ? predicted.height > 60 : predicted.height < -60)
-                withAnimation(Motion.fading(.snappy)) {
+                withAnimation(Motion.fading(Motion.state)) {
                     if far { server.lastClosed = nil }
                     drag = .zero
                 }

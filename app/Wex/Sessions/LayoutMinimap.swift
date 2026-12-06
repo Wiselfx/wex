@@ -22,7 +22,7 @@ struct LayoutMinimap: View {
                     .position(x: frame.midX, y: frame.midY)
             }
         }
-        .animation(Motion.moving(.snappy), value: layout)
-        .animation(Motion.moving(.snappy), value: current)
+        .animation(Motion.moving(Motion.state), value: layout)
+        .animation(Motion.moving(Motion.state), value: current)
     }
 }
