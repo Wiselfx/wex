@@ -432,9 +432,14 @@ final class TerminalUIView: UIView {
         return cursorBottom > bounds.height ? overflow : 0
     }
 
-    /// The cursor as drawn: the terminal's, with the preferences and focus applied.
+    /// The cursor as drawn: the terminal's, with the preferences and focus applied. The
+    /// system's Prefer Non-Blinking Cursor (Accessibility) stops blinking whatever is set.
     private var shownCursor: RenderCursor? {
-        cursor.map { preferences.apply(to: $0, focused: isFirstResponder) }
+        cursor.map {
+            var shown = preferences.apply(to: $0, focused: isFirstResponder)
+            if UIAccessibility.prefersNonBlinkingTextInsertionIndicator { shown.blinking = false }
+            return shown
+        }
     }
 
     /// Focus or preferences changed how the cursor looks.
