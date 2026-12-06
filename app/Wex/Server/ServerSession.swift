@@ -380,7 +380,7 @@ final class ServerSession {
 
     /// Downloads the file `path` names in block `id`, or reuses the cached copy while the
     /// server reports it unchanged. Returns the local file.
-    func download(_ path: String, for id: BlockID) async throws -> URL {
+    func download(_ path: String, for id: BlockID, progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
         let control = try requireControl()
         let key = "\(endpoint.baseURL.absoluteString)|\(id)|\(path)"
         let cached = downloads.entry(for: key)
@@ -391,7 +391,7 @@ final class ServerSession {
         if result.notModified, let cached { return cached.file }
         let file = try downloads.prepare(result.name, for: key)
         do {
-            try await Downloader(endpoint: endpoint).download(result, to: file)
+            try await Downloader(endpoint: endpoint).download(result, to: file, progress: progress)
             try downloads.commit(version: result.version, for: key)
         } catch {
             downloads.remove(key)

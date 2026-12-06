@@ -56,7 +56,9 @@ struct TerminalPage: View {
                     VStack {
                         banner
                         if !session.inserting.isEmpty { UploadBanner(attachments: session.inserting) }
-                        if let name = session.downloading { DownloadBanner(name: name) }
+                        if let name = session.downloading {
+                            DownloadBanner(name: name, progress: session.downloadProgress) { session.cancelDownload() }
+                        }
                     }
                     .animation(Motion.fading(.snappy), value: session.inserting.isEmpty)
                     .animation(Motion.fading(.snappy), value: session.downloading)

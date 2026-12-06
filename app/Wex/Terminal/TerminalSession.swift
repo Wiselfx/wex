@@ -33,6 +33,8 @@ final class TerminalSession {
     var insertSource: AttachmentSource?
     /// The name of a file being downloaded for Quick Look.
     private(set) var downloading: String?
+    /// Fraction of the file received, once known.
+    private(set) var downloadProgress: Double?
     /// A downloaded file to show in Quick Look.
     var preview: URL?
     /// A clipboard paste waiting for confirmation: it has line breaks and the program
@@ -113,10 +115,16 @@ final class TerminalSession {
     func openFile(_ path: String) {
         download?.cancel()
         downloading = (path as NSString).lastPathComponent
+        downloadProgress = nil
         download = Task { [server, block] in
             defer { if !Task.isCancelled { downloading = nil } }
             do {
-                let file = try await server.download(path, for: block)
+                let file = try await server.download(path, for: block) { fraction in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.downloading != nil else { return }
+                        self.downloadProgress = fraction
+                    }
+                }
                 guard !Task.isCancelled else { return }
                 preview = file
             } catch is CancellationError {
@@ -127,7 +135,14 @@ final class TerminalSession {
         }
     }
 
-    /// The view's grid changed: attach on first layout (at that size), resize afterwards.
+    /// Stops the running download; nothing is shown.
+    func cancelDownload() {
+        download?.cancel()
+        download = nil
+        downloading = nil
+        downloadProgress = nil
+    }
+
     /// The view's grid changed. The first size attaches at once; later sizes reach the
     /// server once they have held for ``resizeSettle``, so a keyboard animation, a rotation
     /// or a divider drag resizes the program once, not on every frame.

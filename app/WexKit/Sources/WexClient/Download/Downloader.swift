@@ -12,8 +12,11 @@ public struct Downloader: Sendable {
         self.endpoint = endpoint
     }
 
-    /// Writes the file to `destination`, replacing anything there.
-    public func download(_ reservation: DownloadResult, to destination: URL) async throws {
+    /// Writes the file to `destination`, replacing anything there. `progress` gets the
+    /// fraction received (0 to 1) about ten times a second, where the platform reports it.
+    public func download(
+        _ reservation: DownloadResult, to destination: URL, progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws {
         guard let path = reservation.url, let ticket = reservation.ticket,
               var components = URLComponents(url: endpoint.baseURL, resolvingAgainstBaseURL: false) else {
             throw ClientError.badEndpoint
@@ -29,7 +32,9 @@ public struct Downloader: Sendable {
         try check(response)
         try data.write(to: destination, options: .atomic)
         #else
-        let (temporary, response) = try await endpoint.session.download(for: URLRequest(url: url))
+        let watcher = DownloadProgress(total: reservation.size, report: progress)
+        defer { watcher.stop() }
+        let (temporary, response) = try await endpoint.session.download(for: URLRequest(url: url), delegate: watcher)
         defer { try? fm.removeItem(at: temporary) }
         try check(response)
         _ = try? fm.removeItem(at: destination)
