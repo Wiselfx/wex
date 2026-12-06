@@ -101,6 +101,11 @@ struct TerminalPage: View {
         } message: {
             Text("The program reads pasted text as typing, so each of the \(lineCount) lines may run as a command.")
         }
+        .onChange(of: session.forwardedPage) { _, requested in
+            guard let requested else { return }
+            page = requested
+            session.forwardedPage = nil
+        }
         .sheet(item: $page) { page in
             SafariView(url: page.url)
                 .ignoresSafeArea()

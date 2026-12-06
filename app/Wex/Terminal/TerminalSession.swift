@@ -37,6 +37,8 @@ final class TerminalSession {
     var unsafePaste: String?
     /// The last download failure, for an alert.
     var downloadError: String?
+    /// A server port's page to show in the app.
+    var forwardedPage: ForwardedPage?
     @ObservationIgnored private var download: Task<Void, Never>?
     /// Called when frames change the mirror, so the view can wake its display link.
     @ObservationIgnored var onActivity: (() -> Void)?
@@ -88,12 +90,14 @@ final class TerminalSession {
 
     /// Downloads the file a link names (relative paths: the block's working directory) and
     /// shows it in Quick Look. A newer request replaces a running one.
-    /// Forwards the server's `port` to this device and opens `url` through it.
+    /// Forwards the server's `port` to this device and shows `url` through it in the app:
+    /// the forward lives in this app, so another app (Safari) would lose it once this one
+    /// is suspended.
     func openServerLink(port: UInt16, url: URL) {
         Task { [server] in
             do {
                 let base = try await server.forward(port)
-                _ = await UIApplication.shared.open(LinkTarget.rebased(url, onto: base))
+                forwardedPage = ForwardedPage(port: port, url: LinkTarget.rebased(url, onto: base))
             } catch {
                 downloadError = error.localizedDescription
             }
