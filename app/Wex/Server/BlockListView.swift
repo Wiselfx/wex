@@ -5,12 +5,11 @@ import WexProtocol
 /// listing its panes in layout order, then the blocks in no window. Blocks waiting for the
 /// user come first when sorted by activity.
 struct BlockListView: View {
-    @State private var session: ServerSession
-    @Environment(Tailnet.self) private var tailnet
+    /// Kept connected by ``ServerHub`` whether or not this list is shown.
+    let session: ServerSession
     @State private var openBlock: BlockInfo?
     @State private var actionError = ""
     @State private var isShowingError = false
-    @Environment(\.scenePhase) private var scenePhase
     @State private var isShowingActivity = false
     private let ledger = ActivityLedger.shared
     @State private var renaming: BlockInfo?
@@ -23,9 +22,9 @@ struct BlockListView: View {
     @AppStorage("blocks.sortByActivity") private var sortByActivity = true
     private let host: SavedHost
 
-    init(host: SavedHost) {
+    init(host: SavedHost, session: ServerSession) {
         self.host = host
-        _session = State(initialValue: ServerSession(host: host))
+        self.session = session
     }
 
     var body: some View {
@@ -159,16 +158,6 @@ struct BlockListView: View {
         .alert("Request Failed", isPresented: $isShowingError) {
         } message: {
             Text(actionError)
-        }
-        .task {
-            await session.run(tailnet: tailnet)
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            Task {
-                await session.checkAlive()
-                await session.resumeForwarding()
-            }
         }
         .onChange(of: IntentRouter.shared.pending, initial: true) { openRequestedTerminal() }
         .onChange(of: isConnected) { openRequestedTerminal() }

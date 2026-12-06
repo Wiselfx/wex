@@ -3,6 +3,7 @@ import WexClient
 
 struct HostListView: View {
     @Environment(HostStore.self) private var store
+    @Environment(ServerHub.self) private var hub
     @State private var isAdding = false
     @State private var isShowingTailnet = false
     @State private var isShowingSettings = false
@@ -50,7 +51,9 @@ struct HostListView: View {
             }
             .navigationTitle("Wex")
             .navigationDestination(for: SavedHost.self) { host in
-                BlockListView(host: host)
+                if let session = hub.session(for: host) {
+                    BlockListView(host: host, session: session)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

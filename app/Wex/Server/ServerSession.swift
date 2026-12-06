@@ -13,7 +13,7 @@ final class ServerSession {
     private(set) var endpoint: ServerEndpoint
     private(set) var state: ConnectionState = .connecting
     private(set) var blocks: [BlockInfo] = [] {
-        didSet { ActivityNotifier.shared.updateBadge(blocks) }
+        didSet { ActivityNotifier.shared.updateBadge(blocks, host: host.id) }
     }
     /// Sessions in the server's order, each with its windows and layouts. Empty for a
     /// server without sessions.
@@ -447,27 +447,27 @@ final class ServerSession {
     func markSeen(_ id: BlockID) {
         guard let block = blocks.first(where: { $0.id == id }) else { return }
         ActivityLedger.shared.markSeen(block)
-        ActivityNotifier.shared.updateBadge(blocks)
+        ActivityNotifier.shared.updateBadge(blocks, host: host.id)
     }
 
     /// The block needs attention until it is shown again.
     func markUnread(_ id: BlockID) {
         guard let block = blocks.first(where: { $0.id == id }) else { return }
         ActivityLedger.shared.markUnread(block)
-        ActivityNotifier.shared.updateBadge(blocks)
+        ActivityNotifier.shared.updateBadge(blocks, host: host.id)
     }
 
     /// Mutes or unmutes the block's notifications and attention.
     func setMuted(_ id: BlockID, _ value: Bool) {
         guard let block = blocks.first(where: { $0.id == id }) else { return }
         ActivityLedger.shared.setMuted(block, value)
-        ActivityNotifier.shared.updateBadge(blocks)
+        ActivityNotifier.shared.updateBadge(blocks, host: host.id)
     }
 
     /// Every block's report is seen.
     func markAllSeen() {
         ActivityLedger.shared.markAllSeen(blocks)
-        ActivityNotifier.shared.updateBadge(blocks)
+        ActivityNotifier.shared.updateBadge(blocks, host: host.id)
     }
 
     /// Shows `block`: the open terminal screen switches to it, else the block list opens it.

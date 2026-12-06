@@ -17,6 +17,8 @@ final class ActivityNotifier {
     var isEnabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
     static let enabledKey = "notifications.enabled"
     private var badgeCount = -1
+    /// Blocks needing attention, per server.
+    private var attention: [UUID: Int] = [:]
 
     /// Asks once for permission to notify.
     func requestAuthorization() async {
@@ -59,13 +61,14 @@ final class ActivityNotifier {
     }
 
     /// Sets the app icon badge to the number of blocks needing attention whose status
-    /// counts toward it.
-    func updateBadge(_ blocks: [BlockInfo]) {
+    /// counts toward it, over every server; `blocks` are `host`'s.
+    func updateBadge(_ blocks: [BlockInfo], host: UUID) {
         let ledger = ActivityLedger.shared
-        let count = blocks.count { block in
+        attention[host] = blocks.count { block in
             guard ledger.needsAttention(block) else { return false }
             return block.activity.state.flatMap { AlertKind($0) }?.badges ?? true
         }
+        let count = attention.values.reduce(0, +)
         guard count != badgeCount else { return }
         badgeCount = count
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }

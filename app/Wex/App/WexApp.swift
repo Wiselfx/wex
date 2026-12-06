@@ -8,6 +8,8 @@ struct WexApp: App {
     @State private var tailnet = Tailnet()
     @State private var settings = TerminalSettings()
     @State private var incoming: HostLink?
+    @State private var hub = ServerHub()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
@@ -21,6 +23,15 @@ struct WexApp: App {
                 .environment(hosts)
                 .environment(tailnet)
                 .environment(settings)
+                .environment(hub)
+                .onChange(of: hosts.hosts, initial: true) { hub.sync(hosts.hosts, tailnet: tailnet) }
+                .task(id: hosts.hosts.isEmpty) {
+                    // Every saved server can notify, not only the one on screen.
+                    if !hosts.hosts.isEmpty { await ActivityNotifier.shared.requestAuthorization() }
+                }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { hub.resume() }
         }
     }
 }
