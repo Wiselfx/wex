@@ -126,7 +126,12 @@ public final class RenderState {
                 cells.append(currentCell())
             }
         }
-        return RenderRow(y: y, id: RenderRowID(high: id.bits.0, low: id.bits.1), cells: cells)
+        var raw: GhosttyRow = 0
+        var wraps = false
+        if ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &raw) == GHOSTTY_SUCCESS {
+            _ = ghostty_row_get(raw, GHOSTTY_ROW_DATA_WRAP, &wraps)
+        }
+        return RenderRow(y: y, id: RenderRowID(high: id.bits.0, low: id.bits.1), cells: cells, wraps: wraps)
     }
 
     private func currentCell() -> RenderCell {

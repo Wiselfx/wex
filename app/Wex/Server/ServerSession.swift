@@ -34,6 +34,8 @@ final class ServerSession {
         UserDefaults.standard.dictionary(forKey: draftsKey) as? [String: String] ?? [:]
     /// Blocks left with the keyboard up, for Keep Keyboard Open.
     var keyboardBlocks: Set<BlockID> = []
+    /// Terminals of recently shown blocks, kept attached.
+    @ObservationIgnored let terminals = TerminalCache()
     private var control: ControlClient?
     /// The device has a network path (false: the reconnect reason says so).
     private(set) var isOnline = true

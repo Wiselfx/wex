@@ -32,6 +32,7 @@ final class ServerHub {
     /// Back in front: every session probes its link and re-listens for its forwards.
     func resume() {
         for session in sessions.values {
+            session.terminals.resume()
             Task {
                 await session.checkAlive()
                 await session.resumeForwarding()
@@ -41,7 +42,7 @@ final class ServerHub {
 
     private func stop(_ id: UUID) {
         runs.removeValue(forKey: id)?.cancel()
-        sessions.removeValue(forKey: id)
+        sessions.removeValue(forKey: id)?.terminals.stopAll()
         ActivityNotifier.shared.updateBadge([], host: id)
     }
 }

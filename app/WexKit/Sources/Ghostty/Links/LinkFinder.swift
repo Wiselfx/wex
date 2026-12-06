@@ -98,6 +98,27 @@ public enum LinkFinder {
         links(in: row).first { $0.columns.contains(column) }
     }
 
+    /// The link at `column` of the row at viewport `y`, read across the rows the terminal
+    /// wrapped that line onto, so a URL longer than the screen is one link. The result's
+    /// columns count from the start of the joined line.
+    public static func link(in rows: [RenderRow], y: Int, column: Int) -> RowLink? {
+        let byY = Dictionary(rows.map { ($0.y, $0) }, uniquingKeysWith: { first, _ in first })
+        guard let target = byY[y] else { return nil }
+        var first = y
+        while let above = byY[first - 1], above.wraps { first -= 1 }
+        var last = y
+        while let row = byY[last], row.wraps, byY[last + 1] != nil { last += 1 }
+        guard first != last else { return link(in: target, at: column) }
+        var joined = RenderRow(y: first, id: target.id, cells: [])
+        var offset = 0
+        for line in first...last {
+            guard let row = byY[line] else { break }
+            if line < y { offset += row.cells.count }
+            joined.cells += row.cells
+        }
+        return link(in: joined, at: offset + column)
+    }
+
     /// The next URL at or after `index`: its first and last character.
     private static func url(in text: [Character], from index: Int) -> (Int, Int)? {
         var i = index

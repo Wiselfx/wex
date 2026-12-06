@@ -112,7 +112,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
         if let text = terminal.hyperlink(at: cell) {
             return LinkTarget(text)
         }
-        guard let found = rows.first(where: { $0.y == cell.row }).flatMap({ LinkFinder.link(in: $0, at: cell.column) }) else {
+        guard let found = LinkFinder.link(in: rows, y: cell.row, column: cell.column) else {
             return nil
         }
         return LinkTarget(found.url, isPath: found.kind == .path)

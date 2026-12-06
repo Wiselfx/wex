@@ -30,6 +30,19 @@ struct LinkFinderTests {
         #expect(LinkFinder.links(in: row("a :// b https:// c")).isEmpty)
     }
 
+    @Test func joinsALinkAcrossWrappedRows() {
+        var first = row("see https://example.c")
+        first.wraps = true
+        var second = row("om/long/path and more")
+        second.y = 1
+        let third = { var r = row("https://other.io"); r.y = 2; return r }()
+        let rows = [first, second, third]
+        #expect(LinkFinder.link(in: rows, y: 0, column: 6)?.url == "https://example.com/long/path")
+        #expect(LinkFinder.link(in: rows, y: 1, column: 3)?.url == "https://example.com/long/path")
+        #expect(LinkFinder.link(in: rows, y: 1, column: 18) == nil)
+        #expect(LinkFinder.link(in: rows, y: 2, column: 2)?.url == "https://other.io")
+    }
+
     @Test func linkAtColumn() {
         let r = row("go https://w.ex now")
         #expect(LinkFinder.link(in: r, at: 3)?.url == "https://w.ex")

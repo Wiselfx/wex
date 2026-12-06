@@ -37,7 +37,7 @@ struct TerminalPage: View {
         self.isActive = isActive
         self.onTouch = onTouch
         self.onSwitch = onSwitch
-        _session = State(initialValue: TerminalSession(server: server, block: block.id))
+        _session = State(initialValue: server.terminals.session(for: block.id, server: server))
     }
 
     var body: some View {
@@ -120,6 +120,7 @@ struct TerminalPage: View {
         }
         .quickLookPreview($session.preview)
         .onAppear {
+            server.terminals.show(block.id)
             session.onSwitchBlock = { [session] request in onSwitch(request, session.hasKeyboard?() ?? false) }
             session.onOpenPort = { port in openPort(port) }
             session.onTouched = onTouch
@@ -144,7 +145,7 @@ struct TerminalPage: View {
             } else {
                 server.keyboardBlocks.remove(block.id)
             }
-            session.stop()
+            server.terminals.hide(block.id, existing: server.blocks.map(\.id))
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
