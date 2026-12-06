@@ -1,8 +1,9 @@
 import SwiftUI
 import WexProtocol
 
-/// A server's blocks: what runs in each, and what it needs. Blocks waiting for the user
-/// come first when sorted by activity.
+/// A server's blocks: what runs in each, and what it needs. One section per session window,
+/// listing its panes in layout order, then the blocks in no window. Blocks waiting for the
+/// user come first when sorted by activity.
 struct BlockListView: View {
     @State private var session: ServerSession
     @Environment(Tailnet.self) private var tailnet
@@ -13,6 +14,10 @@ struct BlockListView: View {
     @State private var renaming: BlockInfo?
     @State private var newName = ""
     @State private var isRenaming = false
+    @State private var renamingSession: SessionView?
+    @State private var newSessionLabel = ""
+    @State private var isRenamingSession = false
+    @State private var closingSession: SessionView?
     @AppStorage("blocks.sortByActivity") private var sortByActivity = true
     private let host: SavedHost
 
@@ -35,25 +40,28 @@ struct BlockListView: View {
             case .connected:
                 EmptyView()
             }
-            ForEach(blocks) { block in
-                Button {
-                    openBlock = block
-                } label: {
-                    BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys))
+            ForEach(session.sessions) { item in
+                ForEach(item.windows) { window in
+                    Section {
+                        rows(sorted(window.layout.blocks.compactMap { id in session.blocks.first { $0.id == id } }))
+                    } header: {
+                        windowHeader(item, window)
+                    }
                 }
-                .foregroundStyle(.primary)
-                .swipeActions {
-                    Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
-                    Button("Rename", systemImage: "pencil") { startRename(block) }
-                        .tint(.indigo)
-                }
-                .contextMenu {
-                    Button("Rename", systemImage: "pencil") { startRename(block) }
-                    Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
+            }
+            let detached = sorted(session.detachedBlocks)
+            if !detached.isEmpty {
+                Section {
+                    rows(detached)
+                } header: {
+                    if !session.sessions.isEmpty {
+                        Text("Terminals")
+                    }
                 }
             }
         }
-        .animation(.default, value: blocks.map(\.id))
+        .animation(.default, value: session.blocks.map(\.id))
+        .animation(.default, value: session.sessions)
         .overlay {
             if isConnected, session.blocks.isEmpty {
                 ContentUnavailableView {
@@ -73,10 +81,24 @@ struct BlockListView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("New Terminal", systemImage: "plus") {
-                    Task { await create() }
+                if session.supportsSessions {
+                    Menu("New", systemImage: "plus") {
+                        Button("New Session", systemImage: "rectangle.stack.badge.plus") {
+                            Task { await createSession() }
+                        }
+                        Button("New Terminal", systemImage: "apple.terminal") {
+                            Task { await create() }
+                        }
+                    } primaryAction: {
+                        Task { await createSession() }
+                    }
+                    .disabled(!isConnected)
+                } else {
+                    Button("New Terminal", systemImage: "plus") {
+                        Task { await create() }
+                    }
+                    .disabled(!isConnected)
                 }
-                .disabled(!isConnected)
             }
             ToolbarItem(placement: .secondaryAction) {
                 Toggle("Sort by Activity", systemImage: "arrow.up.arrow.down", isOn: $sortByActivity)
@@ -88,6 +110,21 @@ struct BlockListView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("An empty name shows the program's title.")
+        }
+        .confirmationDialog(
+            "Close \(closingSession?.label ?? "")?", isPresented: isClosingSession, titleVisibility: .visible,
+            presenting: closingSession
+        ) { item in
+            Button("Close Session", role: .destructive) { Task { await destroy(item) } }
+        } message: { item in
+            Text("Its \(item.windows.flatMap(\.layout.blocks).count) terminals end. This cannot be undone.")
+        }
+        .alert("Rename Session", isPresented: $isRenamingSession) {
+            TextField("Label", text: $newSessionLabel)
+            Button("Rename") { Task { await renameSession() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("An empty label restores the default.")
         }
         .alert("Request Failed", isPresented: $isShowingError) {
         } message: {
@@ -108,10 +145,58 @@ struct BlockListView: View {
         }
     }
 
-    /// Creation order, or by what needs the user first.
-    private var blocks: [BlockInfo] {
-        guard sortByActivity else { return session.blocks }
-        return session.blocks.enumerated().sorted { a, b in
+    private func rows(_ blocks: [BlockInfo]) -> some View {
+        ForEach(blocks) { block in
+            Button {
+                openBlock = block
+            } label: {
+                BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys))
+            }
+            .foregroundStyle(.primary)
+            .swipeActions {
+                Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
+                Button("Rename", systemImage: "pencil") { startRename(block) }
+                    .tint(.indigo)
+            }
+            .contextMenu {
+                Button("Rename", systemImage: "pencil") { startRename(block) }
+                if session.place(of: block.id) != nil {
+                    Button("Detach from Window", systemImage: "rectangle.portrait.and.arrow.right") {
+                        Task { await detach(block) }
+                    }
+                }
+                Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
+            }
+        }
+    }
+
+    /// `session · window`, with the session's actions.
+    private func windowHeader(_ item: SessionView, _ window: WindowView) -> some View {
+        HStack {
+            Text(item.windows.count > 1 ? "\(item.label) · \(window.label)" : item.label)
+            Spacer()
+            Menu("Session Actions", systemImage: "ellipsis") {
+                Button("New Window", systemImage: "macwindow.badge.plus") {
+                    Task { await newWindow(in: item) }
+                }
+                Button("Rename Session…", systemImage: "pencil") {
+                    renamingSession = item
+                    newSessionLabel = item.label
+                    isRenamingSession = true
+                }
+                Button("Close Session…", systemImage: "xmark", role: .destructive) {
+                    closingSession = item
+                }
+            }
+            .labelStyle(.iconOnly)
+            .textCase(nil)
+        }
+    }
+
+    /// Creation or layout order, or by what needs the user first.
+    private func sorted(_ blocks: [BlockInfo]) -> [BlockInfo] {
+        guard sortByActivity else { return blocks }
+        return blocks.enumerated().sorted { a, b in
             let (ra, rb) = (Self.rank(a.element), Self.rank(b.element))
             return ra != rb ? ra > rb : a.offset < b.offset
         }.map(\.element)
@@ -127,6 +212,10 @@ struct BlockListView: View {
         }
     }
 
+    private var isClosingSession: Binding<Bool> {
+        Binding { closingSession != nil } set: { if !$0 { closingSession = nil } }
+    }
+
     private func startRename(_ block: BlockInfo) {
         newName = block.name
         renaming = block
@@ -140,6 +229,48 @@ struct BlockListView: View {
     private func create() async {
         do {
             openBlock = try await session.createBlock()
+        } catch {
+            show(error)
+        }
+    }
+
+    private func createSession() async {
+        do {
+            openBlock = try await session.createSession()
+        } catch {
+            show(error)
+        }
+    }
+
+    private func newWindow(in item: SessionView) async {
+        do {
+            openBlock = try await session.newWindow(in: item.id)
+        } catch {
+            show(error)
+        }
+    }
+
+    private func renameSession() async {
+        guard let item = renamingSession else { return }
+        renamingSession = nil
+        do {
+            try await session.renameSession(item.id, to: newSessionLabel.trimmingCharacters(in: .whitespaces))
+        } catch {
+            show(error)
+        }
+    }
+
+    private func destroy(_ item: SessionView) async {
+        do {
+            try await session.destroySession(item.id)
+        } catch {
+            show(error)
+        }
+    }
+
+    private func detach(_ block: BlockInfo) async {
+        do {
+            try await session.detach(block.id)
         } catch {
             show(error)
         }

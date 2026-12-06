@@ -1,0 +1,111 @@
+import Foundation
+import WexClient
+import WexProtocol
+
+/// Session, window and pane requests. Views update from `session.view_changed`; requests
+/// that start blocks also fetch the new view and blocks, so callers can show them at once.
+extension ServerSession {
+    /// A session with one window and one shell; returns that block.
+    func createSession(label: String? = nil, cwd: String? = nil) async throws -> BlockInfo {
+        let control = try requireControl()
+        let view = try await control.call(
+            .sessionCreate(SessionCreate(label: label, layout: .block(BlockSpec(cwd: cwd)))),
+            returning: SessionView.self
+        )
+        store(view)
+        guard let block = view.windows.first?.focusedBlock else {
+            throw ClientError.protocolViolation("a new session without a window")
+        }
+        return try await fetchBlock(block)
+    }
+
+    /// A window with one shell in `session`, made active; returns the block. The shell
+    /// starts in `cwd`, else the server's default.
+    func newWindow(in session: SessionID, cwd: String? = nil) async throws -> BlockInfo {
+        let control = try requireControl()
+        let result = try await control.call(
+            .sessionNewWindow(NewWindow(session: session, layout: .block(BlockSpec(cwd: cwd)))),
+            returning: NewBlocksResult.self
+        )
+        return try await started(result, in: session)
+    }
+
+    /// A shell beside `block`, in its directory, focused; returns it.
+    func split(_ block: BlockID, _ direction: SplitDirection, side: SplitSide = .after) async throws -> BlockInfo {
+        guard let place = self.place(of: block) else {
+            throw ClientError.protocolViolation("the terminal is in no window")
+        }
+        let control = try requireControl()
+        let result = try await control.call(
+            .sessionNewSplit(NewSplit(
+                session: place.session.id, anchor: block, direction: direction, side: side,
+                layout: .block(BlockSpec(cwd: directory(of: block))), focus: true
+            )),
+            returning: NewBlocksResult.self
+        )
+        return try await started(result, in: place.session.id)
+    }
+
+    /// Makes `block` its window's focused block and the window active, unless it is already.
+    func focus(_ block: BlockID) async throws {
+        guard let place = self.place(of: block),
+              place.window.focusedBlock != block || place.session.activeWindow != place.window.id
+        else { return }
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionFocusBlock(SessionBlockRef(session: place.session.id, block: block)), returning: EmptyResult.self
+        )
+    }
+
+    /// Closes the window and its blocks.
+    func closeWindow(_ window: WindowID, in session: SessionID) async throws {
+        let control = try requireControl()
+        _ = try await control.call(.sessionCloseWindow(WindowRef(session: session, window: window)), returning: EmptyResult.self)
+        try await reloadSession(session)
+    }
+
+    /// An empty label restores the server's.
+    func renameWindow(_ window: WindowID, in session: SessionID, to label: String) async throws {
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionSetWindowLabel(WindowSetLabel(session: session, window: window, label: label)), returning: EmptyResult.self
+        )
+    }
+
+    /// An empty label restores the server's.
+    func renameSession(_ session: SessionID, to label: String) async throws {
+        let control = try requireControl()
+        _ = try await control.call(.sessionSetLabel(SessionSetLabel(session: session, label: label)), returning: EmptyResult.self)
+    }
+
+    /// Ends the session's windows and blocks.
+    func destroySession(_ session: SessionID) async throws {
+        let control = try requireControl()
+        _ = try await control.call(.sessionDestroy(SessionRef(session: session)), returning: EmptyResult.self)
+        try await reloadSession(session)
+    }
+
+    /// Takes `block` out of its window; it keeps running, listed with the detached blocks.
+    func detach(_ block: BlockID) async throws {
+        guard let place = self.place(of: block) else { return }
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionDetachBlock(SessionBlockRef(session: place.session.id, block: block)), returning: EmptyResult.self
+        )
+        try await reloadSession(place.session.id)
+    }
+
+    /// The working directory `block` reports, if any.
+    func directory(of block: BlockID) -> String? {
+        guard let pwd = blocks.first(where: { $0.id == block })?.pwd, !pwd.isEmpty else { return nil }
+        return pwd
+    }
+
+    private func started(_ result: NewBlocksResult, in session: SessionID) async throws -> BlockInfo {
+        try await reloadSession(session)
+        guard let block = result.blocks.first else {
+            throw ClientError.protocolViolation("no block started")
+        }
+        return try await fetchBlock(block)
+    }
+}

@@ -32,6 +32,7 @@ struct TerminalView: UIViewRepresentable {
         view.onSwitchBlock = { [session] in session.onSwitchBlock?($0) }
         view.onShowPalette = { [session] in session.onShowPalette?() }
         view.onReopenClosed = { [session] in session.onReopenClosed?() }
+        view.onLayoutCommand = { [session] in session.onLayoutCommand?($0) }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
         session.onActivity = { [weak view] in view?.contentChanged() }
         container.installKeyBar(KeyBar(session: session, settings: settings) { [weak view, session] in

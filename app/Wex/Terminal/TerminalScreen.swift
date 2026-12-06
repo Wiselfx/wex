@@ -5,6 +5,9 @@ import WexProtocol
 
 /// The terminal of one block, switchable to the server's other blocks: title menu, two-finger
 /// swipe, ⌘[ ⌘], ⌘1 to ⌘9 and the command palette. Pages slide in the direction of travel.
+///
+/// A block in a session window switches among that window's panes, in layout order; the
+/// window strip above switches windows. A detached block switches among detached blocks.
 struct TerminalScreen: View {
     private let server: ServerSession
     @Environment(TerminalSettings.self) private var settings
@@ -20,6 +23,9 @@ struct TerminalScreen: View {
     @State private var showsSettings = false
     @State private var isRenaming = false
     @State private var newName = ""
+    @State private var renamingWindow: WindowView?
+    @State private var isRenamingWindow = false
+    @State private var newWindowLabel = ""
     @State private var actionError: String?
     private let initial: BlockInfo
 
@@ -35,6 +41,7 @@ struct TerminalScreen: View {
                 session = shown
                 shown.onShowPalette = { showsPalette = true }
                 shown.onReopenClosed = { Task { await reopenClosed() } }
+                shown.onLayoutCommand = { run($0) }
             } onSwitch: { request, hadKeyboard in
                 switchBlock(request, keepingKeyboard: hadKeyboard)
             }
@@ -45,6 +52,23 @@ struct TerminalScreen: View {
             ))
         }
         .clipped()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let place, place.session.windows.count > 1 || place.window.layout.blocks.count > 1 {
+                WindowStrip(session: place.session, window: place.window, current: blockID) { window in
+                    show(window.focusedBlock, keepingKeyboard: hasKeyboard)
+                } newWindow: {
+                    Task { await newWindow() }
+                } renameWindow: { window in
+                    startRenameWindow(window)
+                } closeWindow: { window in
+                    Task { await closeWindow(window) }
+                } nextPane: {
+                    switchBlock(.offset(1), keepingKeyboard: hasKeyboard)
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: place?.session.windows.count ?? 0)
         .overlay(alignment: .top) {
             UndoCloseBanner(server: server, edge: .top) { reopened in
                 show(reopened.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
@@ -62,13 +86,20 @@ struct TerminalScreen: View {
             }
         }
         .toolbarTitleMenu {
-            if server.blocks.count > 1 {
-                Picker("Terminal", selection: selection) {
-                    ForEach(server.blocks) { block in
-                        Text(Self.name(of: block)).tag(block.id)
+            if switchIDs.count > 1 {
+                Picker(place == nil ? LocalizedStringKey("Terminal") : LocalizedStringKey("Pane"), selection: selection) {
+                    ForEach(switchIDs, id: \.self) { id in
+                        Text(name(of: id)).tag(id)
                     }
                 }
                 .pickerStyle(.inline)
+            }
+            if place != nil {
+                Section {
+                    Button("Split Right", systemImage: "rectangle.split.2x1") { run(.splitRight) }
+                    Button("Split Down", systemImage: "rectangle.split.1x2") { run(.splitDown) }
+                    Button("New Window", systemImage: "macwindow.badge.plus") { run(.newWindow) }
+                }
             }
             Button("Rename…", systemImage: "pencil", action: startRename)
             Button("Close Terminal", systemImage: "xmark", role: .destructive) { Task { await close() } }
@@ -88,6 +119,13 @@ struct TerminalScreen: View {
         } message: {
             Text("An empty name shows the program's title.")
         }
+        .alert("Rename Window", isPresented: $isRenamingWindow) {
+            TextField("Label", text: $newWindowLabel)
+            Button("Rename") { Task { await renameWindow() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("An empty label restores the default.")
+        }
         .alert("Request Failed", isPresented: hasActionError) {
         } message: {
             Text(actionError ?? "")
@@ -97,6 +135,25 @@ struct TerminalScreen: View {
     private var block: BlockInfo {
         server.blocks.first { $0.id == blockID } ?? initial
     }
+
+    /// The session and window showing the block; nil when detached.
+    private var place: (session: SessionView, window: WindowView)? {
+        server.place(of: blockID)
+    }
+
+    /// What switching moves through: the window's panes, else the detached blocks.
+    private var switchIDs: [BlockID] {
+        if let place { return place.window.layout.blocks }
+        return server.detachedBlocks.map(\.id)
+    }
+
+    /// Every block in one order, for the direction pages slide: sessions, windows and panes
+    /// as the server orders them, then detached blocks.
+    private var orderedIDs: [BlockID] {
+        server.sessions.flatMap { $0.windows.flatMap(\.layout.blocks) } + server.detachedBlocks.map(\.id)
+    }
+
+    private var hasKeyboard: Bool { session?.hasKeyboard?() ?? false }
 
     private var selection: Binding<BlockID> {
         Binding { blockID } set: { show($0, keepingKeyboard: false) }
@@ -173,12 +230,44 @@ struct TerminalScreen: View {
                 at: 1
             )
         }
-        if server.blocks.count > 1 {
+        if let place {
             list.insert(contentsOf: [
-                PaletteCommand(id: "terminal.previous", title: String(localized: "Previous Terminal"), symbol: "chevron.left", shortcut: "⌘[", keywords: ["switch", "tab"]) {
+                PaletteCommand(id: "pane.split.right", title: String(localized: "Split Right"), symbol: "rectangle.split.2x1", shortcut: "⌘D", keywords: ["pane", "vertical", "side"]) {
+                    run(.splitRight)
+                },
+                PaletteCommand(id: "pane.split.down", title: String(localized: "Split Down"), symbol: "rectangle.split.1x2", shortcut: "⌘⇧D", keywords: ["pane", "horizontal", "below"]) {
+                    run(.splitDown)
+                },
+                PaletteCommand(id: "window.new", title: String(localized: "New Window"), symbol: "macwindow.badge.plus", shortcut: "⌘T", keywords: ["tab", "create"]) {
+                    run(.newWindow)
+                },
+                PaletteCommand(id: "window.rename", title: String(localized: "Rename Window"), symbol: "pencil", keywords: ["tab", "label", "name"]) {
+                    startRenameWindow(place.window)
+                },
+                PaletteCommand(id: "window.close", title: String(localized: "Close Window"), symbol: "xmark.rectangle", keywords: ["tab", "kill"]) {
+                    Task { await closeWindow(place.window) }
+                },
+                PaletteCommand(id: "pane.detach", title: String(localized: "Detach Pane"), symbol: "rectangle.portrait.and.arrow.right", keywords: ["move", "out", "window"]) {
+                    Task { await detach() }
+                },
+            ], at: 1)
+            if place.session.windows.count > 1 {
+                list.insert(contentsOf: [
+                    PaletteCommand(id: "window.previous", title: String(localized: "Previous Window"), symbol: "chevron.left.2", shortcut: "⌘⇧[", keywords: ["tab", "switch"]) {
+                        run(.previousWindow)
+                    },
+                    PaletteCommand(id: "window.next", title: String(localized: "Next Window"), symbol: "chevron.right.2", shortcut: "⌘⇧]", keywords: ["tab", "switch"]) {
+                        run(.nextWindow)
+                    },
+                ], at: 1)
+            }
+        }
+        if switchIDs.count > 1 {
+            list.insert(contentsOf: [
+                PaletteCommand(id: "terminal.previous", title: place == nil ? String(localized: "Previous Terminal") : String(localized: "Previous Pane"), symbol: "chevron.left", shortcut: "⌘[", keywords: ["switch", "tab", "pane"]) {
                     switchBlock(.offset(-1), keepingKeyboard: false)
                 },
-                PaletteCommand(id: "terminal.next", title: String(localized: "Next Terminal"), symbol: "chevron.right", shortcut: "⌘]", keywords: ["switch", "tab"]) {
+                PaletteCommand(id: "terminal.next", title: place == nil ? String(localized: "Next Terminal") : String(localized: "Next Pane"), symbol: "chevron.right", shortcut: "⌘]", keywords: ["switch", "tab", "pane"]) {
                     switchBlock(.offset(1), keepingKeyboard: false)
                 },
             ], at: 1)
@@ -195,7 +284,7 @@ struct TerminalScreen: View {
     }
 
     private func switchBlock(_ request: BlockSwitch, keepingKeyboard: Bool) {
-        let ids = server.blocks.map(\.id)
+        let ids = switchIDs
         guard ids.count > 1 else { return }
         let target: BlockID
         switch request {
@@ -210,11 +299,106 @@ struct TerminalScreen: View {
 
     private func show(_ id: BlockID, keepingKeyboard: Bool) {
         guard id != blockID else { return }
-        let ids = server.blocks.map(\.id)
+        let ids = orderedIDs
         forward = (ids.firstIndex(of: id) ?? 0) > (ids.firstIndex(of: blockID) ?? 0)
         opensKeyboard = keepingKeyboard
         UISelectionFeedbackGenerator().selectionChanged()
         withAnimation(.smooth(duration: 0.3)) { blockID = id }
+        // The window's focus follows, for other devices and for coming back.
+        Task { try? await server.focus(id) }
+    }
+
+    private func run(_ command: LayoutCommand) {
+        switch command {
+        case .splitRight: Task { await split(.horizontal) }
+        case .splitDown: Task { await split(.vertical) }
+        case .newWindow:
+            Task {
+                if place == nil {
+                    await newTerminal()
+                } else {
+                    await newWindow()
+                }
+            }
+        case .previousWindow: stepWindow(-1)
+        case .nextWindow: stepWindow(1)
+        }
+    }
+
+    /// The previous (-1) or next (+1) window's focused pane; the previous or next terminal
+    /// for a detached block.
+    private func stepWindow(_ step: Int) {
+        guard let place else {
+            switchBlock(.offset(step), keepingKeyboard: hasKeyboard)
+            return
+        }
+        let windows = place.session.windows
+        guard windows.count > 1, let index = windows.firstIndex(where: { $0.id == place.window.id }) else { return }
+        let target = windows[((index + step) % windows.count + windows.count) % windows.count]
+        show(target.focusedBlock, keepingKeyboard: hasKeyboard)
+    }
+
+    private func split(_ direction: SplitDirection) async {
+        guard place != nil else { return }
+        do {
+            let created = try await server.split(blockID, direction)
+            show(created.id, keepingKeyboard: hasKeyboard)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func newWindow() async {
+        guard let place else { return }
+        do {
+            let created = try await server.newWindow(in: place.session.id, cwd: server.directory(of: blockID))
+            show(created.id, keepingKeyboard: hasKeyboard)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func startRenameWindow(_ window: WindowView) {
+        renamingWindow = window
+        newWindowLabel = window.label
+        isRenamingWindow = true
+    }
+
+    private func renameWindow() async {
+        guard let window = renamingWindow, let session = server.sessions.first(where: { $0.window(of: window.focusedBlock) != nil }) else { return }
+        renamingWindow = nil
+        do {
+            try await server.renameWindow(window.id, in: session.id, to: newWindowLabel.trimmingCharacters(in: .whitespaces))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Closes a window and its panes; shows the window that becomes active, else leaves.
+    private func closeWindow(_ window: WindowView) async {
+        guard let session = server.sessions.first(where: { $0.windows.contains { $0.id == window.id } }) else { return }
+        let showing = window.layout.blocks.contains(blockID)
+        do {
+            try await server.closeWindow(window.id, in: session.id)
+            guard showing else { return }
+            let remaining = server.sessions.first { $0.id == session.id }
+            if let active = remaining?.windows.first(where: { $0.isActive }) ?? remaining?.windows.first {
+                show(active.focusedBlock, keepingKeyboard: false)
+            } else {
+                dismiss()
+            }
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// Takes the pane out of its window; the screen stays on it, now detached.
+    private func detach() async {
+        do {
+            try await server.detach(blockID)
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     private func startRename() {
@@ -251,10 +435,17 @@ struct TerminalScreen: View {
     }
 
     /// Closes the block and shows its neighbour, or leaves when it was the last.
+    /// Closes the block and shows its neighbour: the next pane, else the next window's
+    /// focused pane, else the next detached block. Leaves when nothing is left.
     private func close() async {
         let closing = blockID
-        let ids = server.blocks.map(\.id)
-        let neighbour = ids.count > 1 ? ids[((ids.firstIndex(of: closing) ?? 0) + 1) % ids.count] : nil
+        let ids = switchIDs
+        var neighbour = ids.count > 1 ? ids[((ids.firstIndex(of: closing) ?? 0) + 1) % ids.count] : nil
+        if neighbour == nil, let place, place.session.windows.count > 1,
+           let index = place.session.windows.firstIndex(where: { $0.id == place.window.id }) {
+            let windows = place.session.windows
+            neighbour = windows[index + 1 < windows.count ? index + 1 : index - 1].focusedBlock
+        }
         do {
             try await server.closeBlock(closing)
             if let neighbour, neighbour != closing {
@@ -267,7 +458,10 @@ struct TerminalScreen: View {
         }
     }
 
-    private static func name(of block: BlockInfo) -> String {
-        block.displayName.isEmpty ? String(localized: "Terminal") : block.displayName
+    private func name(of id: BlockID) -> String {
+        guard let block = server.blocks.first(where: { $0.id == id }), !block.displayName.isEmpty else {
+            return String(localized: "Terminal")
+        }
+        return block.displayName
     }
 }

@@ -43,6 +43,12 @@ public enum ServerMessage: Sendable {
             .blockFocus(try decoder.decode(EventEnvelope<BlockRef>.self, from: data).data.block)
         case "block.exited":
             try decoder.decode(EventEnvelope<ExitedData>.self, from: data).data.event
+        case "session.created":
+            .sessionCreated(try decoder.decode(EventEnvelope<SessionRef>.self, from: data).data.session)
+        case "session.destroyed":
+            .sessionDestroyed(try decoder.decode(EventEnvelope<SessionRef>.self, from: data).data.session)
+        case "session.view_changed":
+            try decoder.decode(EventEnvelope<ViewChangedData>.self, from: data).data.event
         default:
             .unknown(name)
         }
@@ -69,6 +75,13 @@ public enum ServerMessage: Sendable {
         var body: String
 
         var event: ServerEvent { .blockNotification(block, title: title, body: body) }
+    }
+
+    private struct ViewChangedData: Decodable {
+        var session: SessionID
+        var revision: UInt64
+
+        var event: ServerEvent { .sessionViewChanged(session, revision: revision) }
     }
 
     private struct ExitedData: Decodable {

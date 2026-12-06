@@ -150,6 +150,12 @@ the server's terminal, including a 17 MB flood against a client that stops readi
 iOS, iPhone first; iPad supported. macOS is used by CI only: Swift tests (native and on an
 iPhone simulator) and the app build.
 
+Sessions. The server list has a section per session window, listing its panes, then the
+terminals in no window. A terminal screen in a window switches among that window's panes
+(two-finger swipe, ⌘[ ⌘], title menu); the strip above it holds the session's windows, New
+Window and a minimap of the panes. ⌘D splits right, ⌘⇧D down, ⌘T opens a window, ⌘⇧[ ⌘⇧]
+switch windows. Switching a pane makes it the window's focused block on the server.
+
 Workflows are manual (`workflow_dispatch`); routine checks run locally with
 `scripts/check.sh`. Workflow `app` compiles and tests on macOS and an iPhone simulator; with
 input `ipa` it also publishes the unsigned IPA, artifact `Wex-unsigned-ipa`. Local build on a Mac: `scripts/build-libghostty.sh`, then

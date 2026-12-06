@@ -66,6 +66,8 @@ final class TerminalUIView: UIView {
     var onReopenClosed: (() -> Void)?
     /// Two-finger horizontal swipe, ⌘[ ⌘], ⌘1 to ⌘9.
     var onSwitchBlock: ((BlockSwitch) -> Void)?
+    /// ⌘D ⌘⇧D ⌘T ⌘⇧[ ⌘⇧].
+    var onLayoutCommand: ((LayoutCommand) -> Void)?
     private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
     private var pinchStartSize: CGFloat?
     /// Space kept around the grid, in points. Leftover width is split evenly.
@@ -549,8 +551,11 @@ final class TerminalUIView: UIView {
             UIKeyCommand(title: String(localized: "Reset Font Size"), action: #selector(resetFontSize), input: "0", modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Previous Terminal"), action: #selector(previousBlock), input: "[", modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: .command),
-            UIKeyCommand(title: String(localized: "Previous Terminal"), action: #selector(previousBlock), input: "[", modifierFlags: [.command, .shift], attributes: .hidden),
-            UIKeyCommand(title: String(localized: "Next Terminal"), action: #selector(nextBlock), input: "]", modifierFlags: [.command, .shift], attributes: .hidden),
+            UIKeyCommand(title: String(localized: "Previous Window"), action: #selector(previousWindow), input: "[", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: String(localized: "Next Window"), action: #selector(nextWindow), input: "]", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: String(localized: "Split Right"), action: #selector(splitRight), input: "d", modifierFlags: .command),
+            UIKeyCommand(title: String(localized: "Split Down"), action: #selector(splitDown), input: "d", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: String(localized: "New Window"), action: #selector(newWindow), input: "t", modifierFlags: .command),
             UIKeyCommand(title: String(localized: "Command Palette"), action: #selector(showPalette), input: "p", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Reopen Closed Terminal"), action: #selector(reopenClosed), input: "t", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: String(localized: "Find…"), action: #selector(find(_:)), input: "f", modifierFlags: .command),
@@ -585,6 +590,11 @@ final class TerminalUIView: UIView {
 
     @objc private func showPalette() { onShowPalette?() }
     @objc private func reopenClosed() { onReopenClosed?() }
+    @objc private func previousWindow() { onLayoutCommand?(.previousWindow) }
+    @objc private func nextWindow() { onLayoutCommand?(.nextWindow) }
+    @objc private func splitRight() { onLayoutCommand?(.splitRight) }
+    @objc private func splitDown() { onLayoutCommand?(.splitDown) }
+    @objc private func newWindow() { onLayoutCommand?(.newWindow) }
     @objc private func previousPrompt() { jumpToPrompt(-1) }
     @objc private func nextPrompt() { jumpToPrompt(1) }
     @objc private func pageUp() { scrollHistory(byRows: -pageRows) }

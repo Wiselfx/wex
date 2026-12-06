@@ -59,6 +59,8 @@ final class TerminalSession {
     @ObservationIgnored var onShowPalette: (() -> Void)?
     /// Another block was asked for (set by the screen).
     @ObservationIgnored var onSwitchBlock: ((BlockSwitch) -> Void)?
+    /// A window or pane key (set by the screen).
+    @ObservationIgnored var onLayoutCommand: ((LayoutCommand) -> Void)?
 
     @ObservationIgnored private let link: BlockLink
     @ObservationIgnored private let server: ServerSession

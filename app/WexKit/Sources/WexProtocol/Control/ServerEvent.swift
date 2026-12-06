@@ -10,6 +10,11 @@ public enum ServerEvent: Hashable, Sendable {
     case blockFocus(BlockID)
     case blockExited(BlockID, exitCode: Int32)
     case blockClosed(BlockID)
+    case sessionCreated(SessionID)
+    /// The last event about the session; its blocks closed with it.
+    case sessionDestroyed(SessionID)
+    /// Fetch `session.view` when `revision` is above the one held.
+    case sessionViewChanged(SessionID, revision: UInt64)
     /// An event this client version doesn't know; ignore it.
     case unknown(String)
 }

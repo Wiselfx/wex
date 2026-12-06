@@ -4,7 +4,7 @@ import Observation
 import WexClient
 import WexProtocol
 
-/// One server's control connection and its list of blocks.
+/// One server's control connection, its list of blocks and its sessions.
 @MainActor
 @Observable
 final class ServerSession {
@@ -12,6 +12,11 @@ final class ServerSession {
     private(set) var endpoint: ServerEndpoint
     private(set) var state: ConnectionState = .connecting
     private(set) var blocks: [BlockInfo] = []
+    /// Sessions in the server's order, each with its windows and layouts. Empty for a
+    /// server without sessions.
+    private(set) var sessions: [SessionView] = []
+    /// The server answers `session.*`.
+    private(set) var supportsSessions = false
     /// The block whose terminal is on screen; it gets no notifications.
     var shownBlock: BlockID?
     /// The latest `block.focus`: the block to show.
@@ -58,6 +63,7 @@ final class ServerSession {
         }
         await control?.close()
         control = nil
+        sessions = []
         stopForwarding()
     }
 
@@ -192,6 +198,66 @@ final class ServerSession {
     private func refresh() async throws {
         let control = try requireControl()
         blocks = try await control.call(.blockList, returning: BlockListResult.self).blocks
+        do {
+            let list = try await control.call(.sessionList, returning: SessionListResult.self)
+            var views: [SessionView] = []
+            for summary in list.sessions {
+                views.append(try await control.call(.sessionView(SessionRef(session: summary.id)), returning: SessionView.self))
+            }
+            sessions = views
+            supportsSessions = true
+        } catch let ClientError.server(error) where error.code == .badRequest {
+            // A server from before sessions.
+            sessions = []
+            supportsSessions = false
+        }
+    }
+
+    // MARK: Sessions
+
+    /// The session and window showing `block`; nil for a detached block.
+    func place(of block: BlockID) -> (session: SessionView, window: WindowView)? {
+        for session in sessions {
+            if let window = session.window(of: block) {
+                return (session, window)
+            }
+        }
+        return nil
+    }
+
+    /// Blocks in no window, in list order.
+    var detachedBlocks: [BlockInfo] {
+        let placed = Set(sessions.flatMap { $0.windows.flatMap(\.layout.blocks) })
+        return blocks.filter { !placed.contains($0.id) }
+    }
+
+    /// Fetches a session's view; drops the session when it is gone.
+    func reloadSession(_ id: SessionID) async throws {
+        let control = try requireControl()
+        do {
+            store(try await control.call(.sessionView(SessionRef(session: id)), returning: SessionView.self))
+        } catch let ClientError.server(error) where error.code == .notFound {
+            sessions.removeAll { $0.id == id }
+        }
+    }
+
+    /// Keeps the view with the highest revision.
+    func store(_ view: SessionView) {
+        if let index = sessions.firstIndex(where: { $0.id == view.id }) {
+            if view.revision >= sessions[index].revision {
+                sessions[index] = view
+            }
+        } else {
+            sessions.append(view)
+        }
+    }
+
+    /// Fetches a block's info into ``blocks``.
+    func fetchBlock(_ id: BlockID) async throws -> BlockInfo {
+        let control = try requireControl()
+        let info = try await control.call(.blockGet(BlockRef(block: id)), returning: BlockInfo.self)
+        upsert(info)
+        return info
     }
 
     private func apply(_ event: ServerEvent) async throws {
@@ -217,6 +283,13 @@ final class ServerSession {
         case let .blockFocus(id):
             guard blocks.contains(where: { $0.id == id }) else { return }
             focusRequest = FocusRequest(block: id)
+        case let .sessionCreated(id):
+            try await reloadSession(id)
+        case let .sessionViewChanged(id, revision):
+            if let held = sessions.first(where: { $0.id == id }), held.revision >= revision { return }
+            try await reloadSession(id)
+        case let .sessionDestroyed(id):
+            sessions.removeAll { $0.id == id }
         case .blockBell, .unknown:
             break
         }
@@ -227,7 +300,7 @@ final class ServerSession {
         shownBlock == id && UIApplication.shared.applicationState == .active
     }
 
-    private func upsert(_ info: BlockInfo) {
+    func upsert(_ info: BlockInfo) {
         if let index = blocks.firstIndex(where: { $0.id == info.id }) {
             blocks[index] = info
         } else {
@@ -235,7 +308,7 @@ final class ServerSession {
         }
     }
 
-    private func requireControl() throws -> ControlClient {
+    func requireControl() throws -> ControlClient {
         guard let control else { throw ClientError.disconnected("not connected") }
         return control
     }
