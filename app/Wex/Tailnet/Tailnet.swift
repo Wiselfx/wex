@@ -9,12 +9,23 @@ import WexClient
 /// Started on first use, and at launch once enabled. Login state is polled from the node's
 /// status. Connections to tailnet hosts use ``connectedSession()``, a URLSession routed
 /// through the node's SOCKS5 loopback proxy.
+///
+/// A node that stops answering its status (three polls in a row, or a probe on return to
+/// the app) is restarted with a fresh session; one restart runs at a time.
 @MainActor
 @Observable
 final class Tailnet {
     static let hostname = "wex-iphone"
 
-    private(set) var state: TailnetState = .off
+    private(set) var state: TailnetState = .off {
+        didSet {
+            if state == .starting, oldValue != .starting { startingSince = .now }
+            if state != .starting { startingSince = nil }
+        }
+    }
+    /// When the node began starting, for "still starting after".
+    private(set) var startingSince: Date?
+    @ObservationIgnored private var isRecovering = false
 
     @ObservationIgnored private var node: TailscaleNode?
     @ObservationIgnored private var session: URLSession?
@@ -67,6 +78,8 @@ final class Tailnet {
                 if let session { return session }
             case .needsLogin:
                 throw TailnetError.loginRequired
+            case .needsApproval:
+                throw TailnetError.approvalRequired
             case let .failed(message):
                 throw TailnetError.failed(message)
             case .off, .starting:
@@ -77,23 +90,68 @@ final class Tailnet {
         throw TailnetError.timedOut
     }
 
+    /// Back in front: checks the node at once and restarts it if it doesn't answer.
+    func resume() {
+        guard let node, !isRecovering else { return }
+        Task {
+            if (try? await Self.status(of: node, within: .seconds(5))) == nil { await recover() }
+        }
+    }
+
     private func poll() async {
+        var failures = 0
         while !Task.isCancelled, let node {
             do {
-                let status = try TailnetStatus(json: try await node.statusJSON())
+                let status = try await Self.status(of: node, within: .seconds(10))
+                failures = 0
                 switch status.backend {
                 case .running:
                     if session == nil { session = try await Self.makeSession(node) }
                     state = .running(name: status.dnsName ?? Self.hostname)
-                case .needsLogin, .needsMachineAuth:
+                case .needsLogin:
                     state = status.authURL.map(TailnetState.needsLogin) ?? .starting
-                default:
-                    if !state.isRunning { state = .starting }
+                case .needsMachineAuth:
+                    state = .needsApproval
+                case .noState, .stopped, .starting, .other:
+                    state = .starting
                 }
             } catch {
-                // Transient while the node starts; the next poll retries.
+                failures += 1
+                // Transient while the node starts; a running node that stops answering is stuck.
+                if state.isRunning, failures >= 3 {
+                    await recover()
+                    return
+                }
             }
             try? await Task.sleep(for: state.isRunning ? .seconds(10) : .seconds(1))
+        }
+    }
+
+    /// Closes the node and starts a fresh one; connections pick up the new session.
+    private func recover() async {
+        guard !isRecovering, node != nil else { return }
+        isRecovering = true
+        defer { isRecovering = false }
+        polling?.cancel()
+        polling = nil
+        session?.invalidateAndCancel()
+        session = nil
+        try? await node?.close()
+        node = nil
+        start()
+    }
+
+    /// The node's status, or an error when it fails or takes longer than `limit`.
+    private static func status(of node: TailscaleNode, within limit: Duration) async throws -> TailnetStatus {
+        try await withThrowingTaskGroup(of: TailnetStatus.self) { group in
+            group.addTask { try TailnetStatus(json: try await node.statusJSON()) }
+            group.addTask {
+                try await Task.sleep(for: limit)
+                throw TailnetError.timedOut
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw TailnetError.timedOut }
+            return first
         }
     }
 

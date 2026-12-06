@@ -38,6 +38,14 @@ struct TailnetView: View {
             } footer: {
                 Text("Approve the device in the browser. State updates on return.")
             }
+        case .needsApproval:
+            Section {
+                Button("Stop", role: .destructive) {
+                    Task { await tailnet.stop() }
+                }
+            } footer: {
+                Text("The tailnet's admin console lists this device for approval.")
+            }
         case .starting, .running:
             Section {
                 Button("Stop", role: .destructive) {
@@ -50,7 +58,13 @@ struct TailnetView: View {
     private var stateText: String {
         switch tailnet.state {
         case .off: String(localized: "Off")
-        case .starting: String(localized: "Starting")
+        case .starting:
+            if let since = tailnet.startingSince, Date.now.timeIntervalSince(since) > 10 {
+                String(localized: "Still starting after \(Int(Date.now.timeIntervalSince(since))) s")
+            } else {
+                String(localized: "Starting")
+            }
+        case .needsApproval: String(localized: "Waiting for admin approval")
         case .needsLogin: String(localized: "Login required")
         case let .running(name): name
         case let .failed(message): String(localized: "Failed: \(message)")

@@ -31,7 +31,9 @@ struct WexApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { hub.resume() }
+            guard phase == .active else { return }
+            tailnet.resume()
+            hub.resume()
         }
     }
 }
