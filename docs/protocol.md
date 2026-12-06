@@ -130,7 +130,7 @@ no window (detached) and keep running.
 | `session.focus_next_window`, `focus_previous_window` | `session`, `wrap?` | `{}` |
 | `session.zoom_block` | `session`, `block?` or `window?`, `zoom?` (absent: switch) | `{}` |
 | `session.resize_pane` | `session`, `direction`, `before_block`, `after_block`, `ratio` | `{}` |
-| `session.balance_window` | `session`, `window?` (absent: active) | `{}`; panes side by side get equal shares |
+| `session.balance_window` | `session`, `window?` (absent: active), `keep_resized?` | `{}`; panes side by side get equal shares; with `keep_resized`, splits whose divider was dragged keep their ratio |
 | `session.swap_blocks` | `session`, `block`, `other_block` | `{}` |
 | `session.move_block` | `session`, `block`, `anchor` (a block), `direction?` (default `horizontal`), `side?`, `ratio?` | `{}` |
 | `session.detach_block` | `session`, `block` | `{}` |

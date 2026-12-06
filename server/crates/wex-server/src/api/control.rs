@@ -288,9 +288,11 @@ async fn handle(
                 )
             }),
         ),
-        Call::SessionBalanceWindow(r) => {
-            done(id, app.host.sessions(|s| s.balance(r.session, r.window)))
-        }
+        Call::SessionBalanceWindow(r) => done(
+            id,
+            app.host
+                .sessions(|s| s.balance(r.session, r.window, r.keep_resized)),
+        ),
         Call::SessionSwapBlocks(r) => done(
             id,
             app.host

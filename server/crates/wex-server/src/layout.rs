@@ -57,6 +57,10 @@ pub struct Split {
     pub ratio: f64,
     pub before: Node,
     pub after: Node,
+    /// The divider was dragged (`resize_pane`): a balance that keeps resized splits
+    /// leaves it. A full balance clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resized: bool,
 }
 
 /// What a new split divides: one block's space, or a split's and everything under it.
@@ -108,6 +112,7 @@ impl Node {
             ratio,
             before,
             after,
+            resized: false,
         }))
     }
 
@@ -171,6 +176,7 @@ impl Node {
                     ratio,
                     before,
                     after,
+                    resized,
                 } = *s;
                 match (before.without(block), after.without(block)) {
                     (Some(before), Some(after)) => Some(Node::Split(Box::new(Split {
@@ -179,6 +185,7 @@ impl Node {
                         ratio,
                         before,
                         after,
+                        resized,
                     }))),
                     (Some(n), None) | (None, Some(n)) => Some(n),
                     (None, None) => None,
@@ -264,6 +271,7 @@ impl Node {
         }
         if s.direction == direction && s.before.contains(before) && s.after.contains(after) {
             s.ratio = ratio;
+            s.resized = true;
             return true;
         }
         false
@@ -281,14 +289,19 @@ impl Node {
         }
     }
 
-    /// Sets every split's ratio so panes side by side get equal shares.
-    fn balance(&mut self) {
+    /// Sets every split's ratio so panes side by side get equal shares. With
+    /// `keep_resized`, splits whose divider was dragged keep their ratio; otherwise they
+    /// are balanced too and count as not dragged.
+    fn balance(&mut self, keep_resized: bool) {
         let Node::Split(s) = self else { return };
-        let before = s.before.extent(s.direction) as f64;
-        let after = s.after.extent(s.direction) as f64;
-        s.ratio = before / (before + after);
-        s.before.balance();
-        s.after.balance();
+        if !(keep_resized && s.resized) {
+            let before = s.before.extent(s.direction) as f64;
+            let after = s.after.extent(s.direction) as f64;
+            s.ratio = before / (before + after);
+            s.resized = false;
+        }
+        s.before.balance(keep_resized);
+        s.after.balance(keep_resized);
     }
 
     pub fn view(&self, rect: Rect) -> LayoutNode {
@@ -1005,11 +1018,17 @@ impl Sessions {
         })
     }
 
-    /// Gives `window`'s (else the active window's) panes equal shares.
-    pub fn balance(&mut self, id: SessionId, window: Option<WindowId>) -> Result<()> {
+    /// Gives `window`'s (else the active window's) panes equal shares; with
+    /// `keep_resized`, dragged dividers stay put.
+    pub fn balance(
+        &mut self,
+        id: SessionId,
+        window: Option<WindowId>,
+        keep_resized: bool,
+    ) -> Result<()> {
         self.edit(id, |s| {
             let wid = s.pick_window(window)?;
-            s.window_mut(wid)?.layout.balance();
+            s.window_mut(wid)?.layout.balance(keep_resized);
             Ok(())
         })
     }
@@ -1486,7 +1505,7 @@ mod tests {
     fn balance_gives_side_by_side_panes_equal_shares() {
         let (mut s, id, _, [b, c, d]) = three();
         s.resize(id, Vertical, c, d, 0.2).unwrap();
-        s.balance(id, None).unwrap();
+        s.balance(id, None, false).unwrap();
         let top = window(&s, id).layout.split.unwrap();
         assert_eq!(top.ratio, 0.5);
         assert_eq!(top.after.split.unwrap().ratio, 0.5);
@@ -1499,9 +1518,37 @@ mod tests {
             Node::Leaf(a),
             Node::split(Horizontal, 0.5, Node::Leaf(c), Node::Leaf(d)),
         );
-        row.balance();
+        row.balance(false);
         let Node::Split(top) = &row else { panic!() };
         assert!((top.ratio - 1.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn balance_can_keep_dragged_dividers() {
+        let (mut s, id, _, [_, c, d]) = three();
+        s.resize(id, Vertical, c, d, 0.2).unwrap();
+        s.balance(id, None, true).unwrap();
+        let inner = |s: &Sessions| {
+            window(s, id)
+                .layout
+                .split
+                .unwrap()
+                .after
+                .split
+                .unwrap()
+                .ratio
+        };
+        assert_eq!(inner(&s), 0.2);
+        // A full balance evens it out and forgets the drag.
+        s.balance(id, None, false).unwrap();
+        assert_eq!(inner(&s), 0.5);
+        let mut layout = s.get(id).unwrap().windows[0].layout.clone();
+        layout.balance(true);
+        let Node::Split(top) = &layout else { panic!() };
+        let Node::Split(after) = &top.after else {
+            panic!()
+        };
+        assert!(!after.resized);
     }
 
     #[test]

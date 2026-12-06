@@ -109,7 +109,7 @@ pub enum Call {
     SessionResizePane(ResizePane),
     /// Gives every pane of a window the same share of its row or column.
     #[serde(rename = "session.balance_window")]
-    SessionBalanceWindow(WindowRef),
+    SessionBalanceWindow(BalanceWindow),
     #[serde(rename = "session.swap_blocks")]
     SessionSwapBlocks(SwapBlocks),
     /// Places a block beside another, from any window or detached.

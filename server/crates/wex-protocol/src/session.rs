@@ -242,6 +242,19 @@ pub struct WindowRef {
     pub window: Option<WindowId>,
 }
 
+/// `session.balance_window`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceWindow {
+    pub session: SessionId,
+    /// Absent: the active window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowId>,
+    /// Splits whose divider was dragged (`session.resize_pane`) keep their ratio.
+    /// Absent or false: every split is evened out and counts as not dragged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_resized: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSetLabel {
     pub session: SessionId,

@@ -79,10 +79,11 @@ extension ServerSession {
         try await reloadSession(session)
     }
 
-    /// Gives a window's panes equal shares.
-    func balance(_ window: WindowID, in session: SessionID) async throws {
+    /// Gives a window's panes equal shares; with `keepingResized`, dragged dividers stay.
+    func balance(_ window: WindowID, in session: SessionID, keepingResized: Bool = false) async throws {
         let control = try requireControl()
-        _ = try await control.call(.sessionBalanceWindow(WindowRef(session: session, window: window)), returning: EmptyResult.self)
+        let params = BalanceWindow(session: session, window: window, keepResized: keepingResized)
+        _ = try await control.call(.sessionBalanceWindow(params), returning: EmptyResult.self)
         try await reloadSession(session)
     }
 

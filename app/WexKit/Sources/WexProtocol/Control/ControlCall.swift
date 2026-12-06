@@ -36,7 +36,7 @@ public enum ControlCall: Hashable, Sendable {
     case sessionFocusPreviousWindow(FocusStep)
     case sessionZoomBlock(ZoomBlock)
     case sessionResizePane(ResizePane)
-    case sessionBalanceWindow(WindowRef)
+    case sessionBalanceWindow(BalanceWindow)
     case sessionSwapBlocks(SwapBlocks)
     case sessionMoveBlock(MoveBlock)
     case sessionDetachBlock(SessionBlockRef)

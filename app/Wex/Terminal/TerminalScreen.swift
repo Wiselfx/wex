@@ -708,6 +708,7 @@ struct TerminalScreen: View {
         do {
             let created = try await server.split(id ?? blockID, direction)
             show(created.id, keepingKeyboard: hasKeyboard)
+            await evenOut(server.place(of: created.id)?.window.id)
         } catch {
             actionError = error.localizedDescription
         }
@@ -805,9 +806,11 @@ struct TerminalScreen: View {
     /// left.
     private func close(_ id: BlockID? = nil) async {
         let closing = id ?? blockID
+        let window = server.place(of: closing)?.window.id
         guard closing == blockID else {
             do {
                 try await server.closeBlock(closing)
+                await evenOut(window)
             } catch {
                 actionError = error.localizedDescription
             }
@@ -822,6 +825,7 @@ struct TerminalScreen: View {
         }
         do {
             try await server.closeBlock(closing)
+            await evenOut(window)
             if let neighbour, neighbour != closing {
                 show(neighbour, keepingKeyboard: false)
             } else {
@@ -830,6 +834,15 @@ struct TerminalScreen: View {
         } catch {
             actionError = error.localizedDescription
         }
+    }
+
+    /// With Even Out Panes, gives `window`'s panes equal shares after one opened or
+    /// closed; dividers dragged by hand stay put. Nothing for a window that is gone.
+    private func evenOut(_ window: WindowID?) async {
+        guard settings.evensOutPanes, let window,
+              let session = server.sessions.first(where: { $0.windows.contains { $0.id == window } }),
+              session.windows.first(where: { $0.id == window })?.layout.blocks.count ?? 0 > 1 else { return }
+        try? await server.balance(window, in: session.id, keepingResized: true)
     }
 
     private func portCommand(_ port: UInt16, host: String?) -> PaletteCommand {

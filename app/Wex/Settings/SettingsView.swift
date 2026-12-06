@@ -41,7 +41,10 @@ struct SettingsView: View {
             }
             Section {
                 NavigationLink {
-                    page("Interface") { appearanceSection }
+                    page("Interface") {
+                        appearanceSection
+                        panesSection
+                    }
                 } label: {
                     SettingsRow(title: "Interface", systemImage: "circle.lefthalf.filled", color: .indigo, value: colorSchemeName)
                 }
@@ -89,6 +92,7 @@ struct SettingsView: View {
     private var results: some View {
         Form {
             if shows(.appearance) { appearanceSection }
+            if shows(.panes) { panesSection }
             if shows(.font) { fontSection }
             if shows(.theme) { themeSection }
             if shows(.cursor) { cursorSection }
@@ -162,6 +166,17 @@ struct SettingsView: View {
             Text("Appearance")
         } footer: {
             Text("Tint with Theme: buttons and controls take the terminal theme's cursor color. Match Program Backgrounds: the screen around a terminal takes the background a full-screen program, such as an editor, paints. Hide Status Bar: over terminals, the clock and signal give their rows to the terminal. Animation: how panes, pages and banners move, open and close; Off shows changes at once. Reduce Motion in the system's settings turns movement into fades.")
+        }
+    }
+
+    @ViewBuilder private var panesSection: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle("Even Out Panes", isOn: $settings.evensOutPanes)
+        } header: {
+            Text("Panes")
+        } footer: {
+            Text("A window's panes get equal shares when one opens or closes. Dividers dragged by hand stay put.")
         }
     }
 

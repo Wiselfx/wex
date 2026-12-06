@@ -148,6 +148,11 @@ final class TerminalSettings {
         didSet { defaults.set(matchesProgramBackgrounds, forKey: Key.matchesProgramBackgrounds) }
     }
 
+    /// A window's panes are evened out when one opens or closes; dragged dividers stay.
+    var evensOutPanes: Bool {
+        didSet { defaults.set(evensOutPanes, forKey: Key.evensOutPanes) }
+    }
+
     /// The system status bar is hidden over terminals.
     var hidesStatusBar: Bool {
         didSet { defaults.set(hidesStatusBar, forKey: Key.hidesStatusBar) }
@@ -260,6 +265,7 @@ final class TerminalSettings {
         static let colorScheme = "appearance.colorScheme"
         static let tintsWithTheme = "appearance.tintsWithTheme"
         static let hidesStatusBar = "appearance.hidesStatusBar"
+        static let evensOutPanes = "panes.evenOut"
         static let matchesProgramBackgrounds = "appearance.matchesProgramBackgrounds"
         static let darkTheme = "theme.dark"
         static let lightTheme = "theme.light"
@@ -310,6 +316,7 @@ final class TerminalSettings {
         animationStyle = defaults.string(forKey: AnimationStyle.key).flatMap(AnimationStyle.init) ?? .snappy
         tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
         hidesStatusBar = defaults.bool(forKey: Key.hidesStatusBar)
+        evensOutPanes = defaults.object(forKey: Key.evensOutPanes) as? Bool ?? true
         matchesProgramBackgrounds = defaults.object(forKey: Key.matchesProgramBackgrounds) as? Bool ?? true
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name
         lightTheme = defaults.string(forKey: Key.lightTheme) ?? TerminalTheme.wexLight.name
