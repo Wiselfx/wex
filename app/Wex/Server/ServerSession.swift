@@ -14,6 +14,8 @@ final class ServerSession {
     private(set) var state: ConnectionState = .connecting
     /// When a reconnect found the server restarted (its instance changed); cleared by the user.
     var restartedAt: Date?
+    /// Round trips, losses and the network path, for Connection Info.
+    private(set) var diagnostics = ConnectionDiagnostics()
     @ObservationIgnored private var instance: String?
     private(set) var blocks: [BlockInfo] = [] {
         didSet { ActivityNotifier.shared.updateBadge(blocks, host: host.id) }
@@ -64,7 +66,11 @@ final class ServerSession {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
-            Task { @MainActor in self?.networkChanged(online: online) }
+            let kind = Self.describe(path)
+            Task { @MainActor in
+                self?.diagnostics.path = kind
+                self?.networkChanged(online: online)
+            }
         }
         monitor.start(queue: .global(qos: .utility))
         defer { monitor.cancel() }
@@ -94,12 +100,12 @@ final class ServerSession {
     /// Pings the control socket every ``keepaliveInterval``; two missed answers in a row
     /// close it, so a socket that died without a close (a network change, a sleeping
     /// router) is noticed in seconds and the quiet retry takes over.
-    private static func keepAlive(_ control: ControlClient) async {
+    private func keepAlive(_ control: ControlClient) async {
         var misses = 0
         while !Task.isCancelled {
-            try? await Task.sleep(for: keepaliveInterval)
+            try? await Task.sleep(for: Self.keepaliveInterval)
             guard !Task.isCancelled else { return }
-            if await control.ping(within: .seconds(5)) {
+            if await measure(control, within: .seconds(5)) {
                 misses = 0
             } else {
                 misses += 1
@@ -112,6 +118,28 @@ final class ServerSession {
     }
 
     private static let keepaliveInterval = Duration.seconds(15)
+
+    /// Pings and records the round trip; false when no answer came within `limit`.
+    private func measure(_ control: ControlClient, within limit: Duration) async -> Bool {
+        let started = ContinuousClock.now
+        guard await control.ping(within: limit) else { return false }
+        diagnostics.record(ContinuousClock.now - started)
+        return true
+    }
+
+    /// One round trip now, for Connection Info while it is shown.
+    func measureRoundTrip() async {
+        guard case .connected = state, let control else { return }
+        _ = await measure(control, within: .seconds(3))
+    }
+
+    nonisolated private static func describe(_ path: NWPath) -> String {
+        guard path.status == .satisfied else { return String(localized: "No network") }
+        if path.usesInterfaceType(.wifi) { return String(localized: "Wi-Fi") }
+        if path.usesInterfaceType(.cellular) { return String(localized: "Cellular") }
+        if path.usesInterfaceType(.wiredEthernet) { return String(localized: "Wired") }
+        return String(localized: "Other")
+    }
 
     /// Back in front: an immediate probe, so a socket that died while suspended is replaced
     /// before the user acts on it.
@@ -154,7 +182,10 @@ final class ServerSession {
             }
             try await refresh()
             state = .connected(hostname: hello.hostname)
-            let keepalive = Task { await Self.keepAlive(control) }
+            diagnostics.connectedSince = .now
+            diagnostics.serverVersion = hello.server.version
+            diagnostics.apiRevision = hello.apiRevision
+            let keepalive = Task { [weak self] in await self?.keepAlive(control) }
             defer { keepalive.cancel() }
             for await event in control.events {
                 do {
@@ -170,12 +201,17 @@ final class ServerSession {
         } catch {
             reason = error.localizedDescription
             permanent = Self.isPermanent(error)
+            diagnostics.lastFailure = (reason, .now)
             if host.viaTailnet, error is ClientError, !permanent {
                 reason += "\n" + (await probe())
             }
         }
         await control?.close()
         control = nil
+        if diagnostics.connectedSince != nil {
+            diagnostics.losses += 1
+            diagnostics.connectedSince = nil
+        }
         return (reached, reason, permanent)
     }
 

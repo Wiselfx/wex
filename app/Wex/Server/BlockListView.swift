@@ -11,6 +11,7 @@ struct BlockListView: View {
     @State private var actionError = ""
     @State private var isShowingError = false
     @State private var isShowingActivity = false
+    @State private var isShowingConnectionInfo = false
     private let ledger = ActivityLedger.shared
     @State private var renaming: BlockInfo?
     @State private var newName = ""
@@ -141,6 +142,9 @@ struct BlockListView: View {
                 Button("Mark All as Read", systemImage: "checkmark.circle") { session.markAllSeen() }
                     .disabled(attentionCount == 0)
             }
+            ToolbarItem(placement: .secondaryAction) {
+                Button("Connection Info", systemImage: "antenna.radiowaves.left.and.right") { isShowingConnectionInfo = true }
+            }
         }
         .alert("Rename Terminal", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
@@ -183,6 +187,9 @@ struct BlockListView: View {
         }
         .task {
             await ActivityNotifier.shared.requestAuthorization()
+        }
+        .sheet(isPresented: $isShowingConnectionInfo) {
+            ConnectionInfoView(session: session)
         }
         .sheet(isPresented: $isShowingActivity) {
             ActivityListView(blocks: session.blocks) { block in
