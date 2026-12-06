@@ -66,6 +66,15 @@ final class ScreenTour: XCTestCase {
         tap(app.buttons["Settings"].firstMatch)
         sleep(1)
         shot("12-settings")
+
+        tap(app.buttons["Interface"].firstMatch, or: app.staticTexts["Interface"].firstMatch)
+        sleep(1)
+        shot("13-settings-interface")
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+        sleep(1)
+        tap(app.buttons["Terminal"].firstMatch, or: app.staticTexts["Terminal"].firstMatch)
+        sleep(1)
+        shot("14-settings-terminal")
     }
 
     /// The terminal on screen: a text view labelled "Terminal" (it takes keyboard input).
