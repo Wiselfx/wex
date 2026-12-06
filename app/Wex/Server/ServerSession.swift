@@ -49,8 +49,9 @@ final class ServerSession {
 
     /// Connects, lists blocks and follows server events until cancelled. A lost or failed
     /// connection is retried with backoff (0.5 s doubling to 30 s); ``reconnectNow()``, a
-    /// return to the app and a returning network path skip the wait. Lists stay shown while
-    /// reconnecting and are replaced on reconnect.
+    /// return to the app and a returning network path skip the wait. A link that held for a
+    /// while and drops is first retried at once, without reporting a failure, so a brief
+    /// drop shows nothing. Lists stay shown while reconnecting and are replaced on reconnect.
     func run(tailnet: Tailnet) async {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
@@ -61,14 +62,23 @@ final class ServerSession {
         defer { monitor.cancel() }
         var failures = 0
         while !Task.isCancelled {
+            let started = ContinuousClock.now
             let (reached, reason) = await connect(tailnet: tailnet)
             guard !Task.isCancelled else { break }
+            if reached, ContinuousClock.now - started > Self.heldLink {
+                failures = 0
+                state = .connecting
+                continue
+            }
             failures = reached ? 1 : failures + 1
             state = .reconnecting(attempt: failures, reason: isOnline ? reason : String(localized: "No network connection"))
             await pause(.milliseconds(min(500 << min(failures - 1, 6), 30_000)))
         }
         stopForwarding()
     }
+
+    /// How long a link must have held for its loss to be retried at once and quietly.
+    private static let heldLink = Duration.seconds(5)
 
     /// Ends the wait before the next connection attempt.
     func reconnectNow() {

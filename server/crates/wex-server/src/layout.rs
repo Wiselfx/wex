@@ -269,6 +269,28 @@ impl Node {
         false
     }
 
+    /// Panes side by side along `direction`: a leaf is one, a split along `direction`
+    /// adds its parts, a split across it takes the larger part.
+    fn extent(&self, direction: SplitDirection) -> usize {
+        match self {
+            Node::Leaf(_) => 1,
+            Node::Split(s) if s.direction == direction => {
+                s.before.extent(direction) + s.after.extent(direction)
+            }
+            Node::Split(s) => s.before.extent(direction).max(s.after.extent(direction)),
+        }
+    }
+
+    /// Sets every split's ratio so panes side by side get equal shares.
+    fn balance(&mut self) {
+        let Node::Split(s) = self else { return };
+        let before = s.before.extent(s.direction) as f64;
+        let after = s.after.extent(s.direction) as f64;
+        s.ratio = before / (before + after);
+        s.before.balance();
+        s.after.balance();
+    }
+
     pub fn view(&self, rect: Rect) -> LayoutNode {
         match self {
             Node::Leaf(b) => LayoutNode {
@@ -983,6 +1005,15 @@ impl Sessions {
         })
     }
 
+    /// Gives `window`'s (else the active window's) panes equal shares.
+    pub fn balance(&mut self, id: SessionId, window: Option<WindowId>) -> Result<()> {
+        self.edit(id, |s| {
+            let wid = s.pick_window(window)?;
+            s.window_mut(wid)?.layout.balance();
+            Ok(())
+        })
+    }
+
     /// Exchanges two blocks' places. Focus follows a focused block of the active window.
     pub fn swap(&mut self, id: SessionId, a: BlockId, b: BlockId) -> Result<()> {
         if a == b {
@@ -1449,6 +1480,28 @@ mod tests {
             s.resize(id, Vertical, b, c, 1.0),
             Err(LayoutError::BadRequest(_))
         ));
+    }
+
+    #[test]
+    fn balance_gives_side_by_side_panes_equal_shares() {
+        let (mut s, id, _, [b, c, d]) = three();
+        s.resize(id, Vertical, c, d, 0.2).unwrap();
+        s.balance(id, None).unwrap();
+        let top = window(&s, id).layout.split.unwrap();
+        assert_eq!(top.ratio, 0.5);
+        assert_eq!(top.after.split.unwrap().ratio, 0.5);
+        let _ = b;
+
+        let a = BlockId::new();
+        let mut row = Node::split(
+            Horizontal,
+            0.5,
+            Node::Leaf(a),
+            Node::split(Horizontal, 0.5, Node::Leaf(c), Node::Leaf(d)),
+        );
+        row.balance();
+        let Node::Split(top) = &row else { panic!() };
+        assert!((top.ratio - 1.0 / 3.0).abs() < 1e-9);
     }
 
     #[test]

@@ -40,6 +40,10 @@ final class TerminalSession {
     @ObservationIgnored private var download: Task<Void, Never>?
     /// Called when frames change the mirror, so the view can wake its display link.
     @ObservationIgnored var onActivity: (() -> Void)?
+    /// The terminal shows history well above live output.
+    var isScrolledBack = false
+    /// Returns the terminal to live output.
+    @ObservationIgnored var scrollToLive: (() -> Void)?
     /// Gives the terminal keyboard focus (set by the view).
     @ObservationIgnored var showKeyboard: (() -> Void)?
     /// The terminal has keyboard focus (set by the view).
@@ -84,6 +88,18 @@ final class TerminalSession {
 
     /// Downloads the file a link names (relative paths: the block's working directory) and
     /// shows it in Quick Look. A newer request replaces a running one.
+    /// Forwards the server's `port` to this device and opens `url` through it.
+    func openServerLink(port: UInt16, url: URL) {
+        Task { [server] in
+            do {
+                let base = try await server.forward(port)
+                _ = await UIApplication.shared.open(LinkTarget.rebased(url, onto: base))
+            } catch {
+                downloadError = error.localizedDescription
+            }
+        }
+    }
+
     func openFile(_ path: String) {
         download?.cancel()
         downloading = (path as NSString).lastPathComponent
@@ -127,6 +143,28 @@ final class TerminalSession {
             press(KeyPress(key: .unidentified, text: text))
             return
         }
+        press(Self.keyPress(for: character))
+    }
+
+    /// A key bar key the user made: its special key or each character of its text with its
+    /// modifiers, then Return if it runs a command.
+    func send(_ key: CustomKey) {
+        if let special = key.special {
+            var keyPress = special.press
+            keyPress.modifiers.formUnion(key.modifiers)
+            press(keyPress)
+        } else {
+            for character in key.text {
+                var keyPress = Self.keyPress(for: character)
+                keyPress.modifiers.formUnion(key.modifiers)
+                if key.shift { keyPress.text = keyPress.text.uppercased() }
+                press(keyPress)
+            }
+        }
+        if key.runsCommand { press(CustomKey.Special.enter.press) }
+    }
+
+    private static func keyPress(for character: Character) -> KeyPress {
         let key: KeyCode = switch character {
         case "\n", "\r": .enter
         case "\t": .tab
@@ -136,8 +174,9 @@ final class TerminalSession {
         default: .unidentified
         }
         let modifiers: KeyModifiers = character.isUppercase ? .shift : []
+        let text = String(character)
         let produced = key == .enter ? "\r" : text
-        press(KeyPress(key: key, modifiers: modifiers, text: produced, unshifted: text.lowercased().unicodeScalars.first))
+        return KeyPress(key: key, modifiers: modifiers, text: produced, unshifted: text.lowercased().unicodeScalars.first)
     }
 
     /// A tap on a key bar modifier.

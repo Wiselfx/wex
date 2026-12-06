@@ -7,6 +7,8 @@ import WexProtocol
 /// failed and done reports not yet seen need attention: they count toward the badge and
 /// show a dot. A block marked unread needs attention until it is shown again.
 ///
+/// Each report notifies at most once (``claimAlert(_:)``).
+///
 /// Kept in user defaults, so attention survives relaunch; the oldest receipts are dropped
 /// beyond a few hundred.
 @MainActor
@@ -16,13 +18,28 @@ final class ActivityLedger {
 
     private(set) var seen: [String]
     private(set) var unread: Set<String>
+    @ObservationIgnored private var alerted: [String]
     private static let seenKey = "activity.seen"
+    private static let alertedKey = "activity.alerted"
     private static let unreadKey = "activity.unread"
     private static let seenLimit = 400
 
     private init() {
         seen = UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? []
         unread = Set(UserDefaults.standard.stringArray(forKey: Self.unreadKey) ?? [])
+        alerted = UserDefaults.standard.stringArray(forKey: Self.alertedKey) ?? []
+    }
+
+    /// Whether the block's current report may notify: true once per report, so a reconnect
+    /// or relaunch that reports the same status again stays quiet. Reports without a start
+    /// time (older servers) always may.
+    func claimAlert(_ block: BlockInfo) -> Bool {
+        guard let receipt = Self.receipt(block) else { return true }
+        guard !alerted.contains(receipt), !seen.contains(receipt) else { return false }
+        alerted.append(receipt)
+        if alerted.count > Self.seenLimit { alerted.removeFirst(alerted.count - Self.seenLimit) }
+        UserDefaults.standard.set(alerted, forKey: Self.alertedKey)
+        return true
     }
 
     /// The block's current report waits, failed or finished, unseen; or the block is

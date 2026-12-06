@@ -45,6 +45,7 @@ final class ActivityNotifier {
             kind = .failed
         case .idle, .working: return
         }
+        guard ActivityLedger.shared.claimAlert(new) else { return }
         let body = new.activity.message.isEmpty ? text : "\(text): \(new.activity.message)"
         post(block: new, host: host, body: body, kind: kind)
     }

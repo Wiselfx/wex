@@ -23,6 +23,7 @@ struct TerminalView: UIViewRepresentable {
         view.onPaste = { [session] in session.pasteClipboard($0) }
         view.onPasteImage = { [session] in session.insertImage($0) }
         view.onOpenFile = { [session] in session.openFile($0) }
+        view.onOpenServerLink = { [session] in session.openServerLink(port: $0, url: $1) }
         view.onInput = { [session] in session.send(input: $0) }
         view.font = settings.font
         view.preferences = settings.preferences
@@ -39,6 +40,9 @@ struct TerminalView: UIViewRepresentable {
         view.onLayoutCommand = { [session] in session.onLayoutCommand?($0) }
         view.onFontSize = { [settings] in settings.fontSize = $0 }
         session.onActivity = { [weak view] in view?.outputChanged() }
+        // Deferred: the view can report while SwiftUI updates it.
+        view.onScrolledBack = { [session] value in Task { @MainActor in session.isScrolledBack = value } }
+        session.scrollToLive = { [weak view] in view?.scrollToLive() }
         container.installKeyBar(KeyBar(session: session, settings: settings) { [weak view, session] in
             session.wantsKeyboard = false
             _ = view?.resignFirstResponder()

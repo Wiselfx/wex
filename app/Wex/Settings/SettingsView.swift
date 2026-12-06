@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(TerminalSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LinkPolicy.opensAppsKey) private var opensAppLinks = true
 
     var body: some View {
         @Bindable var settings = settings
@@ -90,6 +91,14 @@ struct SettingsView: View {
                     Text("Scrolling and Selection")
                 } footer: {
                     Text("Smooth scrolling moves history by pixels instead of whole lines. Full-screen programs always scroll by lines.")
+                }
+
+                Section {
+                    Toggle("Links That Open Apps", isOn: $opensAppLinks)
+                } header: {
+                    Text("Links")
+                } footer: {
+                    Text("Links to the server's localhost open through a forwarded port. Links that open other apps (mail, phone, app schemes) say so before opening; off, they are only copied. Links with invisible characters never open.")
                 }
 
                 Section {

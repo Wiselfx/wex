@@ -60,6 +60,11 @@ final class TerminalUIView: UIView {
     var onPasteImage: ((UIImage) -> Void)?
     /// Quick Look on a file link: the path or `file://` URL as written.
     var onOpenFile: ((String) -> Void)?
+    /// A link to the server's loopback: forward its port and open it.
+    var onOpenServerLink: ((UInt16, URL) -> Void)?
+    /// History is scrolled back more than a few rows from live output, or back at it.
+    var onScrolledBack: ((Bool) -> Void)?
+    private var isScrolledBack = false
     /// The view became first responder.
     var onKeyboardShown: (() -> Void)?
     /// ⌘⇧P, ⌘K.
@@ -484,6 +489,7 @@ final class TerminalUIView: UIView {
             placement = SmoothScroll.Placement(top: 0, shift: 0, edge: nil)
             requestedTop = nil
             sendWheel(lines: scrollSurface.takeLines(cellHeight: font.cellHeight), to: terminal)
+            reportScrolledBack(false)
             return placement != previous
         }
         let bar = terminal.scrollbar
@@ -505,8 +511,21 @@ final class TerminalUIView: UIView {
             terminal.scrollViewport(.row(UInt64(placement.top)))
         }
         requestedTop = placement.top
+        reportScrolledBack(maxTop - placement.top > Self.scrolledBackRows)
         return placement != previous
     }
+
+    /// Rows above live output beyond which the view counts as scrolled back.
+    private static let scrolledBackRows = 3
+
+    private func reportScrolledBack(_ value: Bool) {
+        guard value != isScrolledBack else { return }
+        isScrolledBack = value
+        onScrolledBack?(value)
+    }
+
+    /// Animates back to live output.
+    func scrollToLive() { scrollToBottom() }
 
     private func sendWheel(lines: Int, to terminal: Terminal) {
         guard lines != 0, let mouseEncoder, let target = mouseTarget(scrollSurface.panGestureRecognizer.location(in: self)) else { return }

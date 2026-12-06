@@ -106,20 +106,16 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
     }
 
     /// The link under `point`: the program's hyperlink, else a URL or path written in the row.
-    func link(at point: CGPoint) -> TerminalLink? {
+    func link(at point: CGPoint) -> LinkTarget? {
         guard let terminal = mirror?.terminal else { return nil }
         let cell = cell(at: point)
         if let text = terminal.hyperlink(at: cell) {
-            if text.lowercased().hasPrefix("file://") { return .file(text) }
-            return URL(string: text).map(TerminalLink.web)
+            return LinkTarget(text)
         }
         guard let found = rows.first(where: { $0.y == cell.row }).flatMap({ LinkFinder.link(in: $0, at: cell.column) }) else {
             return nil
         }
-        switch found.kind {
-        case .path: return .file(found.url)
-        case .url: return found.url.lowercased().hasPrefix("file://") ? .file(found.url) : URL(string: found.url).map(TerminalLink.web)
-        }
+        return LinkTarget(found.url, isPath: found.kind == .path)
     }
 
     /// Shows the edit menu above the start of the selection.
@@ -144,8 +140,34 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
                 UIAction(title: String(localized: "Open Link"), image: UIImage(systemName: "safari")) { _ in
                     UIApplication.shared.open(url)
                 },
-                UIAction(title: String(localized: "Copy Link"), image: UIImage(systemName: "link")) { _ in
-                    UIPasteboard.general.url = url
+                copyLink(url),
+            ])
+        case let .serverLocal(port, url):
+            return UIMenu(title: String(localized: "Port \(port) on the server\n\(url.absoluteString)"), children: [
+                UIAction(title: String(localized: "Open Through Forward"), image: UIImage(systemName: "arrow.left.arrow.right")) { [weak self] _ in
+                    self?.onOpenServerLink?(port, url)
+                },
+                copyLink(url),
+            ])
+        case let .app(url):
+            guard LinkPolicy.opensApps else {
+                return UIMenu(title: String(localized: "Links that open other apps are turned off.\n\(url.absoluteString)"), children: [copyLink(url)])
+            }
+            return UIMenu(title: String(localized: "This link opens another app.\n\(url.absoluteString)"), children: [
+                UIAction(title: String(localized: "Open in Other App"), image: UIImage(systemName: "arrow.up.forward.app")) { _ in
+                    UIApplication.shared.open(url)
+                },
+                copyLink(url),
+            ])
+        case let .refused(text, reason):
+            let why = switch reason {
+            case .hiddenCharacters: String(localized: "Not opened: the link contains invisible or line-breaking characters.")
+            case .notALink: String(localized: "Not opened: not a valid link.")
+            case .noHost: String(localized: "Not opened: the web link has no host.")
+            }
+            return UIMenu(title: why, children: [
+                UIAction(title: String(localized: "Copy Text"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.string = text
                 },
             ])
         case let .file(path):
@@ -172,6 +194,12 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             })
         }
         return actions.isEmpty ? nil : UIMenu(children: actions)
+    }
+
+    private func copyLink(_ url: URL) -> UIAction {
+        UIAction(title: String(localized: "Copy Link"), image: UIImage(systemName: "link")) { _ in
+            UIPasteboard.general.url = url
+        }
     }
 
     func copySelection() {

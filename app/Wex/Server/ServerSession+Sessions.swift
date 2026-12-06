@@ -80,6 +80,13 @@ extension ServerSession {
         try await reloadSession(session)
     }
 
+    /// Gives a window's panes equal shares.
+    func balance(_ window: WindowID, in session: SessionID) async throws {
+        let control = try requireControl()
+        _ = try await control.call(.sessionBalanceWindow(WindowRef(session: session, window: window)), returning: EmptyResult.self)
+        try await reloadSession(session)
+    }
+
     /// Swaps two panes' places.
     func swap(_ block: BlockID, with other: BlockID) async throws {
         guard let place = self.place(of: other) else { return }

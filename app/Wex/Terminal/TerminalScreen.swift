@@ -295,6 +295,12 @@ struct TerminalScreen: View {
                 },
             ], at: 1)
             if place.window.layout.blocks.count > 1 {
+                list.insert(
+                    PaletteCommand(id: "pane.balance", title: String(localized: "Balance Panes"), symbol: "square.split.2x2", keywords: ["even", "equal", "sizes", "splits"]) {
+                        Task { await balance(place) }
+                    },
+                    at: 1
+                )
                 if canvas != nil {
                     list.insert(
                         PaletteCommand(id: "pane.zoom", title: place.window.zoomedBlock == nil ? String(localized: "Zoom Pane") : String(localized: "Restore Layout"), symbol: "arrow.up.left.and.arrow.down.right", shortcut: "⌘⇧↩", keywords: ["maximize", "fullscreen", "unzoom"]) {
@@ -410,6 +416,14 @@ struct TerminalScreen: View {
         do {
             try await server.zoom(id)
             show(id, keepingKeyboard: hasKeyboard)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func balance(_ place: (session: SessionView, window: WindowView)) async {
+        do {
+            try await server.balance(place.window.id, in: place.session.id)
         } catch {
             actionError = error.localizedDescription
         }

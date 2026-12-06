@@ -45,6 +45,7 @@ public struct ControlRequest: Hashable, Sendable, Encodable {
         case .sessionFocusPreviousWindow(let p): try c.encode(p, forKey: .params)
         case .sessionZoomBlock(let p): try c.encode(p, forKey: .params)
         case .sessionResizePane(let p): try c.encode(p, forKey: .params)
+        case .sessionBalanceWindow(let p): try c.encode(p, forKey: .params)
         case .sessionSwapBlocks(let p): try c.encode(p, forKey: .params)
         case .sessionMoveBlock(let p): try c.encode(p, forKey: .params)
         case .sessionDetachBlock(let p): try c.encode(p, forKey: .params)

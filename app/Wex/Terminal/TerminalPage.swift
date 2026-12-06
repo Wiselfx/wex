@@ -67,6 +67,20 @@ struct TerminalPage: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if session.isScrolledBack {
+                Button("Scroll to Bottom", systemImage: "arrow.down") { session.scrollToLive?() }
+                    .labelStyle(.iconOnly)
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .background(.regularMaterial, in: .circle)
+                    .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, (session.isComposing ? composerHeight : 0) + 16)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: session.isScrolledBack)
         .animation(.smooth(duration: 0.25), value: session.isComposing)
         .background(Color(theme.background))
         .toolbar {
@@ -95,7 +109,7 @@ struct TerminalPage: View {
         } message: {
             Text(portError ?? "")
         }
-        .alert("Download Failed", isPresented: hasDownloadError) {
+        .alert("Could Not Open", isPresented: hasDownloadError) {
         } message: {
             Text(session.downloadError ?? "")
         }
@@ -223,7 +237,10 @@ struct TerminalPage: View {
         case .live:
             EmptyView()
         case .reconnecting:
-            notice("Reconnecting…", systemImage: "arrow.clockwise")
+            // Shown only if the stream stays down a moment, so a quick reconnect doesn't flash.
+            DelayedAppearance(delay: .milliseconds(800)) {
+                notice("Reconnecting…", systemImage: "arrow.clockwise")
+            }
         case let .exited(code):
             notice("Exited with code \(code)", systemImage: "stop.circle")
         case .closed:

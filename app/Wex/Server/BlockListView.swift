@@ -32,7 +32,10 @@ struct BlockListView: View {
         List {
             switch session.state {
             case .connecting:
-                ProgressView("Connecting")
+                // A quiet retry after a drop keeps the lists as they are.
+                if session.sessions.isEmpty, session.blocks.isEmpty {
+                    ProgressView("Connecting")
+                }
             case let .reconnecting(attempt, reason):
                 Section {
                     Label(reason, systemImage: session.isOnline ? "exclamationmark.triangle" : "wifi.slash")

@@ -29,15 +29,13 @@ struct KeyBar: View {
     private var keys: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                ForEach(settings.keyBarLayout.shownKeys) { item in
-                    let title = item.title(symbols: settings.keyBarSymbols)
-                    if let modifier = item.modifier {
-                        ModifierKey(title: title, label: item.name, modifier: modifier, session: session)
-                    } else if let keyPress = item.press {
-                        key(title, label: item.name) { press(keyPress) }
-                    } else {
-                        ForEach(settings.keyBarLayout.characters, id: \.self) { text in
-                            key(text, label: text) { type(text) }
+                ForEach(settings.keyBarLayout.shownSlots, id: \.self) { slot in
+                    switch slot {
+                    case let .key(item):
+                        builtIn(item)
+                    case let .custom(id):
+                        if let custom = settings.keyBarLayout.customKey(id) {
+                            key(custom.title, label: custom.spokenName) { send(custom) }
                         }
                     }
                 }
@@ -48,6 +46,37 @@ struct KeyBar: View {
         .scrollIndicators(.hidden)
         .buttonStyle(KeyCapStyle())
         .sensoryFeedback(.selection, trigger: session.modifiers) { _, _ in settings.keyBarHaptics }
+    }
+
+    @ViewBuilder private func builtIn(_ item: KeyBarLayout.Key) -> some View {
+        let title = item.title(symbols: settings.keyBarSymbols)
+        if let modifier = item.modifier {
+            ModifierKey(title: title, label: item.name, modifier: modifier, session: session)
+        } else if let keyPress = item.press {
+            key(title, label: item.name) { press(keyPress) }
+        } else if item == .paste {
+            // The system paste control reads the clipboard without asking each time.
+            PasteButton(payloadType: String.self) { strings in
+                let text = strings.joined(separator: "\n")
+                Task { @MainActor in
+                    presses += 1
+                    session.pasteClipboard(text)
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.roundedRectangle(radius: 8))
+            .controlSize(.small)
+        } else {
+            ForEach(settings.keyBarLayout.characters, id: \.self) { text in
+                key(text, label: text) { type(text) }
+            }
+        }
+    }
+
+    private func send(_ custom: CustomKey) {
+        presses += 1
+        session.forgetTyped?()
+        session.send(custom)
     }
 
     private func press(_ key: Ghostty.KeyPress) {

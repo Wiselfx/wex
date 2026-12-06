@@ -106,8 +106,8 @@ private struct KeyBarPreview: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 4) {
-                ForEach(layout.shownKeys) { key in
-                    Text(verbatim: key == .characters ? layout.characters.prefix(4).joined() : key.title(symbols: symbols))
+                ForEach(layout.shownSlots, id: \.self) { slot in
+                    Text(verbatim: title(slot))
                         .font(.caption.monospaced())
                         .padding(.horizontal, 6)
                         .padding(.vertical, 4)
@@ -118,5 +118,13 @@ private struct KeyBarPreview: View {
         }
         .scrollIndicators(.hidden)
         .accessibilityHidden(true)
+    }
+
+    private func title(_ slot: KeyBarLayout.Slot) -> String {
+        switch slot {
+        case .key(.characters): layout.characters.prefix(4).joined()
+        case let .key(key): key.title(symbols: symbols)
+        case let .custom(id): layout.customKey(id)?.title ?? ""
+        }
     }
 }

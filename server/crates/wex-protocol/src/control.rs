@@ -107,6 +107,9 @@ pub enum Call {
     SessionZoomBlock(ZoomBlock),
     #[serde(rename = "session.resize_pane")]
     SessionResizePane(ResizePane),
+    /// Gives every pane of a window the same share of its row or column.
+    #[serde(rename = "session.balance_window")]
+    SessionBalanceWindow(WindowRef),
     #[serde(rename = "session.swap_blocks")]
     SessionSwapBlocks(SwapBlocks),
     /// Places a block beside another, from any window or detached.
@@ -152,6 +155,7 @@ impl Call {
             Call::SessionFocusPreviousWindow(_) => "session.focus_previous_window",
             Call::SessionZoomBlock(_) => "session.zoom_block",
             Call::SessionResizePane(_) => "session.resize_pane",
+            Call::SessionBalanceWindow(_) => "session.balance_window",
             Call::SessionSwapBlocks(_) => "session.swap_blocks",
             Call::SessionMoveBlock(_) => "session.move_block",
             Call::SessionDetachBlock(_) => "session.detach_block",
