@@ -36,7 +36,8 @@ enum SettingsTopic: CaseIterable {
             [String(localized: "Activity"), String(localized: "Notifications"), String(localized: "Badge"), String(localized: "Sound"),
              String(localized: "Waiting"), String(localized: "Failed"), String(localized: "Done"), String(localized: "Alerts")]
         case .about:
-            [String(localized: "About"), String(localized: "Version"), String(localized: "Licenses")]
+            [String(localized: "About"), String(localized: "Version"), String(localized: "Licenses"), String(localized: "Debug"),
+             String(localized: "Copy Debug Info")]
         }
     }
 
