@@ -2,11 +2,26 @@ import Foundation
 
 /// Link settings read where links open.
 enum LinkPolicy {
-    static let opensAppsKey = "links.opensApps"
+    /// Links that open other apps (schemes other than `http`/`https`).
+    enum AppLinks: String, CaseIterable, Identifiable {
+        /// A tap offers the link, saying it opens another app.
+        case ask
+        /// A tap opens the other app at once.
+        case always
+        /// Refused; only Copy is offered.
+        case never
 
-    /// Links with schemes other than `http`/`https` may open other apps (after a tap on
-    /// the menu that says so). Off: refused, with only Copy offered.
-    static var opensApps: Bool {
-        UserDefaults.standard.object(forKey: opensAppsKey) as? Bool ?? true
+        var id: Self { self }
+    }
+
+    static let appLinksKey = "links.appLinks"
+    /// The earlier on/off setting, read once when the new one is unset.
+    private static let legacyKey = "links.opensApps"
+
+    static var appLinks: AppLinks {
+        let defaults = UserDefaults.standard
+        if let raw = defaults.string(forKey: appLinksKey), let value = AppLinks(rawValue: raw) { return value }
+        if let legacy = defaults.object(forKey: legacyKey) as? Bool { return legacy ? .ask : .never }
+        return .ask
     }
 }

@@ -92,6 +92,10 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             return
         }
         if let link = link(at: location) {
+            if case let .app(url) = link, LinkPolicy.appLinks == .always {
+                UIApplication.shared.open(url)
+                return
+            }
             editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: LinkBox(link), sourcePoint: location))
             return
         }
@@ -173,7 +177,7 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
                 copyLink(url),
             ])
         case let .app(url):
-            guard LinkPolicy.opensApps else {
+            guard LinkPolicy.appLinks != .never else {
                 return UIMenu(title: String(localized: "Links that open other apps are turned off.\n\(url.absoluteString)"), children: [copyLink(url)])
             }
             return UIMenu(title: String(localized: "This link opens another app.\n\(url.absoluteString)"), children: [
@@ -187,6 +191,8 @@ extension TerminalUIView: @MainActor UIEditMenuInteractionDelegate {
             case .hiddenCharacters: String(localized: "Not opened: the link contains invisible or line-breaking characters.")
             case .notALink: String(localized: "Not opened: not a valid link.")
             case .noHost: String(localized: "Not opened: the web link has no host.")
+            case .noTarget: String(localized: "Not opened: the link names nothing to open.")
+            case .unsafeScheme: String(localized: "Not opened: links of this kind run or embed content.")
             }
             return UIMenu(title: why, children: [
                 UIAction(title: String(localized: "Copy Text"), image: UIImage(systemName: "doc.on.doc")) { _ in

@@ -24,7 +24,13 @@ public enum LinkTarget: Hashable, Sendable {
         case notALink
         /// A web link without a host.
         case noHost
+        /// Nothing after the scheme, or a `mailto:` without an address.
+        case noTarget
+        /// A scheme that runs or embeds content (`javascript:`, `data:`, `vbscript:`).
+        case unsafeScheme
     }
+
+    private static let unsafeSchemes: Set<String> = ["javascript", "data", "vbscript", "blob"]
 
     private static let loopback: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]
 
@@ -43,6 +49,18 @@ public enum LinkTarget: Hashable, Sendable {
             return
         }
         guard scheme == "http" || scheme == "https" else {
+            if Self.unsafeSchemes.contains(scheme) {
+                self = .refused(text, .unsafeScheme)
+                return
+            }
+            let target = text.dropFirst(scheme.count + 1).trimmingPrefix("//")
+            let address = target.prefix { $0 != "?" && $0 != "#" }
+            guard !target.isEmpty, scheme != "mailto" || address.contains("@"),
+                  !["tel", "sms", "facetime"].contains(scheme) || !address.isEmpty
+            else {
+                self = .refused(text, .noTarget)
+                return
+            }
             self = .app(url)
             return
         }

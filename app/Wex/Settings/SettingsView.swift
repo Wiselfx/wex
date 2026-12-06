@@ -4,7 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(TerminalSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(LinkPolicy.opensAppsKey) private var opensAppLinks = true
+    @AppStorage(LinkPolicy.appLinksKey) private var appLinks = LinkPolicy.appLinks
     @State private var query = ""
 
     var body: some View {
@@ -111,11 +111,15 @@ struct SettingsView: View {
 
                 if shows(.links) {
                     Section {
-                        Toggle("Links That Open Apps", isOn: $opensAppLinks)
+                        Picker("Links That Open Apps", selection: $appLinks) {
+                            Text("Ask").tag(LinkPolicy.AppLinks.ask)
+                            Text("Always Open").tag(LinkPolicy.AppLinks.always)
+                            Text("Never").tag(LinkPolicy.AppLinks.never)
+                        }
                     } header: {
                         Text("Links")
                     } footer: {
-                        Text("Links to the server's localhost open through a forwarded port. Links that open other apps (mail, phone, app schemes) say so before opening; off, they are only copied. Links with invisible characters never open.")
+                        Text("Links to the server's localhost open through a forwarded port. Links that open other apps (mail, phone, app schemes): Ask says so before opening, Always Open opens on a tap, Never only copies. Links with invisible characters, without a target, or with javascript: or data: never open.")
                     }
                 }
 

@@ -11,6 +11,17 @@ struct LinkTargetTests {
         #expect(LinkTarget("nolink") == .refused("nolink", .notALink))
     }
 
+    @Test func appLinksNeedATargetAndASafeScheme() {
+        #expect(LinkTarget("mailto:me@example.com") == .app(URL(string: "mailto:me@example.com")!))
+        #expect(LinkTarget("mailto:") == .refused("mailto:", .noTarget))
+        #expect(LinkTarget("mailto:nobody?subject=x") == .refused("mailto:nobody?subject=x", .noTarget))
+        #expect(LinkTarget("tel:+15551234") == .app(URL(string: "tel:+15551234")!))
+        #expect(LinkTarget("tel:?x") == .refused("tel:?x", .noTarget))
+        #expect(LinkTarget("vscode://file/a.swift") == .app(URL(string: "vscode://file/a.swift")!))
+        #expect(LinkTarget("javascript:alert(1)") == .refused("javascript:alert(1)", .unsafeScheme))
+        #expect(LinkTarget("data:text/html,x") == .refused("data:text/html,x", .unsafeScheme))
+    }
+
     @Test func hiddenCharactersRefuseTheLink() {
         for text in ["https://exa\u{200B}mple.com", "https://example.com/\u{202E}gpj.exe", "https://a.com\nhttps://b.com", "https://a.com/\u{7}"] {
             #expect(LinkTarget(text) == .refused(text, .hiddenCharacters))
