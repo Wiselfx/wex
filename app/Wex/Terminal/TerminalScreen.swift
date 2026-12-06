@@ -136,6 +136,7 @@ struct TerminalScreen: View {
         }
         .navigationTitle(name(of: blockID))
         .navigationBarTitleDisplayMode(.inline)
+        .statusBarHidden(settings.hidesStatusBar)
         .overlay(alignment: .top) {
             UndoCloseBanner(server: server, edge: .top) { reopened in
                 show(reopened.id, keepingKeyboard: session?.hasKeyboard?() ?? false)

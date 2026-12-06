@@ -143,6 +143,11 @@ final class TerminalSettings {
         didSet { defaults.set(tintsWithTheme, forKey: Key.tintsWithTheme) }
     }
 
+    /// The system status bar is hidden over terminals.
+    var hidesStatusBar: Bool {
+        didSet { defaults.set(hidesStatusBar, forKey: Key.hidesStatusBar) }
+    }
+
     /// Theme names for each system appearance.
     var darkTheme: String {
         didSet { defaults.set(darkTheme, forKey: Key.darkTheme) }
@@ -249,6 +254,7 @@ final class TerminalSettings {
         static let cursorMotion = "terminal.cursorMotion"
         static let colorScheme = "appearance.colorScheme"
         static let tintsWithTheme = "appearance.tintsWithTheme"
+        static let hidesStatusBar = "appearance.hidesStatusBar"
         static let darkTheme = "theme.dark"
         static let lightTheme = "theme.light"
         static let importedThemes = "theme.imported"
@@ -297,6 +303,7 @@ final class TerminalSettings {
         colorScheme = defaults.string(forKey: Key.colorScheme).flatMap(AppColorScheme.init) ?? .system
         animationStyle = defaults.string(forKey: AnimationStyle.key).flatMap(AnimationStyle.init) ?? .snappy
         tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
+        hidesStatusBar = defaults.bool(forKey: Key.hidesStatusBar)
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name
         lightTheme = defaults.string(forKey: Key.lightTheme) ?? TerminalTheme.wexLight.name
         importedThemes = defaults.dictionary(forKey: Key.importedThemes) as? [String: String] ?? [:]
