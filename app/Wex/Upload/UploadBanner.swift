@@ -24,7 +24,7 @@ struct UploadBanner: View {
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .capsule)
         .padding(.top, 8)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.moving(.move(edge: .top).combined(with: .opacity)))
         .accessibilityElement(children: .combine)
     }
 

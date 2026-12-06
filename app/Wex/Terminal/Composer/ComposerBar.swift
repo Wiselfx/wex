@@ -19,7 +19,7 @@ struct ComposerBar: View {
                             AttachmentChip(attachment: attachment) {
                                 withAnimation(.snappy) { session.removeAttachment(attachment.id) }
                             }
-                            .transition(.scale.combined(with: .opacity))
+                            .transition(.moving(.scale.combined(with: .opacity)))
                         }
                     }
                     .padding(.horizontal, 8)

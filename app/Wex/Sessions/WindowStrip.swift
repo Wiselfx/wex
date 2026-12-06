@@ -29,7 +29,7 @@ struct WindowStrip: View {
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: window.id, initial: true) { _, id in
-                    withAnimation(.snappy) { proxy.scrollTo(id) }
+                    withAnimation(Motion.moving(.snappy)) { proxy.scrollTo(id) }
                 }
             }
             Button("New Window", systemImage: "plus", action: newWindow)

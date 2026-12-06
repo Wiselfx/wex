@@ -54,8 +54,8 @@ struct PaneCanvas<Pane: View>: View {
             .coordinateSpace(.named(PaneCanvasSpace.name))
         }
         .background(Color(uiColor: .secondarySystemBackground))
-        .animation(.snappy(duration: 0.3), value: window.layout)
-        .animation(.snappy(duration: 0.3), value: window.zoomedBlock)
+        .animation(Motion.moving(.snappy(duration: 0.3)), value: window.layout)
+        .animation(Motion.moving(.snappy(duration: 0.3)), value: window.zoomedBlock)
     }
 
     private func tile(_ block: BlockID, size: CGSize, showsHeader: Bool, isZoomed: Bool) -> some View {

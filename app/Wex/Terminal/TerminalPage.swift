@@ -64,7 +64,7 @@ struct TerminalPage: View {
             if session.isComposing {
                 ComposerBar(session: session)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moving(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -77,7 +77,7 @@ struct TerminalPage: View {
                     .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
                     .padding(.trailing, 16)
                     .padding(.bottom, (session.isComposing ? composerHeight : 0) + 16)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .transition(.moving(.scale(scale: 0.6).combined(with: .opacity)))
             }
         }
         .animation(.snappy, value: session.isScrolledBack)

@@ -56,11 +56,11 @@ struct TerminalScreen: View {
                     }
                 }
                 .id(canvas.window.id)
-                .transition(slide)
+                .transition(.moving(slide))
             } else {
                 page(block, isActive: true)
                     .id(blockID)
-                    .transition(slide)
+                    .transition(.moving(slide))
             }
         }
         .clipped()
@@ -81,7 +81,7 @@ struct TerminalScreen: View {
                 } nextPane: {
                     switchBlock(.offset(1), keepingKeyboard: hasKeyboard)
                 }
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(.moving(.move(edge: .top).combined(with: .opacity)))
             }
         }
         .animation(.snappy, value: place?.session.windows.count ?? 0)

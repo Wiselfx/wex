@@ -38,7 +38,7 @@ struct UndoCloseBanner: View {
             .offset(drag)
             .gesture(dismissal)
             .padding(edge == .bottom ? .bottom : .top, 12)
-            .transition(.move(edge: edge == .bottom ? .bottom : .top).combined(with: .opacity))
+            .transition(.moving(.move(edge: edge == .bottom ? .bottom : .top).combined(with: .opacity)))
             .task(id: closed.id) {
                 try? await Task.sleep(for: Self.shown)
                 guard !Task.isCancelled, server.lastClosed == closed else { return }
