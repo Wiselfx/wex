@@ -96,8 +96,9 @@ struct BlockListView: View {
         }
         .animation(Motion.fading(Motion.list), value: session.blocks.map(\.id))
         .animation(Motion.fading(Motion.list), value: session.sessions)
-        .animation(Motion.fading(Motion.list), value: onlyActivity ? activityBlocks.map(\.id) : [])
-        .animation(Motion.fading(Motion.list), value: onlyActivity ? activityBlocks.map(\.activity.effectiveState) : [])
+        // Not keyed on `onlyActivity`: these values would change with the eye and replace its swap spring.
+        .animation(Motion.fading(Motion.list), value: activityBlocks.map(\.id))
+        .animation(Motion.fading(Motion.list), value: activityBlocks.map(\.activity.effectiveState))
         .overlay {
             if let emptyReason {
                 Text(emptyReason.text)
@@ -276,6 +277,8 @@ struct BlockListView: View {
 
     /// Why the list shows no rows while it is searched or filtered.
     private var emptyReason: FilteredEmptyReason? {
+        // The first connect shows its own spinner; nothing is known yet to call the list empty.
+        if case .connecting = session.state, session.blocks.isEmpty { return nil }
         let hasRows = if onlyActivity {
             !activityBlocks.isEmpty
         } else {
