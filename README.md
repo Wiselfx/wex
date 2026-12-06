@@ -54,6 +54,13 @@ Default listeners: `tcp://127.0.0.1:7650` and `unix://$XDG_STATE_HOME/wex/server
 | `--no-shell-integration` | Start the login shell without prompt marks, directory and title reports. |
 | `--scrollback-mib N` | History budget per block. Default 64. |
 | `--max-blocks N` | Default 64. |
+| `--no-restore` | Start without the sessions saved by the last run. |
+
+Restart: sessions, windows, layouts, names, screens and history are saved under
+`$XDG_STATE_HOME/wex/sessions` every 10 s and on SIGTERM or Ctrl-C, and restored at the
+next start under the same IDs. Programs do not survive a restart: each restored block
+starts the login shell in its last working directory, below its saved screen and a note.
+Clients reconnect to the same blocks.
 
 Without Go: `cargo build -p wex-server --no-default-features` builds a server without
 `--tailnet`.

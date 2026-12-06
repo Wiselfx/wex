@@ -68,6 +68,12 @@ struct Args {
     /// Program for new blocks instead of the login shell, e.g. `--command /bin/bash`.
     #[arg(long, num_args = 1..)]
     command: Vec<String>,
+
+    /// Start without the sessions saved by the last run (they are replaced at the next save).
+    /// Sessions, layouts, labels, screens and history are saved under
+    /// $XDG_STATE_HOME/wex/sessions and restored at start; programs start anew.
+    #[arg(long)]
+    no_restore: bool,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -194,6 +200,27 @@ async fn run() -> anyhow::Result<()> {
         }),
         ..Config::default()
     });
+    let saver = std::sync::Arc::new(tokio::sync::Mutex::new(wex_server::persist::Saver::new(
+        state_dir().join("sessions"),
+    )));
+    if !args.no_restore {
+        match saver.lock().await.restore(&app.host) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("restored {n} blocks from the last run"),
+            Err(e) => tracing::warn!("saved sessions not restored: {e:#}"),
+        }
+    }
+    tokio::spawn({
+        let (saver, app) = (saver.clone(), app.clone());
+        async move {
+            loop {
+                tokio::time::sleep(wex_server::persist::SAVE_INTERVAL).await;
+                if let Err(e) = saver.lock().await.save(&app.host, false).await {
+                    tracing::warn!("saving sessions failed: {e:#}");
+                }
+            }
+        }
+    });
     let routes = router(app.clone());
 
     let mut servers = tokio::task::JoinSet::new();
@@ -242,7 +269,10 @@ async fn run() -> anyhow::Result<()> {
         _ = sigterm.recv() => Ok(()),
         Some(res) = servers.join_next() => res.map_err(anyhow::Error::from).and_then(|r| r.map_err(Into::into)),
     };
-    tracing::info!("shutting down; ending all programs");
+    tracing::info!("shutting down; saving sessions and ending all programs");
+    if let Err(e) = saver.lock().await.save(&app.host, true).await {
+        tracing::warn!("saving sessions failed: {e:#}");
+    }
     app.host.close_all();
     for path in sockets {
         let _ = std::fs::remove_file(path);

@@ -92,6 +92,12 @@ pub enum BlockCmd {
     },
     /// Emits `block.focus`.
     Focus,
+    /// Replies with a snapshot for saving and the output offset it is at, or nothing when
+    /// the offset is still `since` (unchanged since the last save).
+    Save {
+        since: Option<u64>,
+        reply: tokio::sync::oneshot::Sender<Option<(u64, Vec<u8>)>>,
+    },
     Close,
 }
 
@@ -112,6 +118,8 @@ pub struct SpawnSpec {
     pub shell_integration: Option<crate::shell::ShellIntegration>,
     /// `WEX_SOCKET` in the block's environment.
     pub socket: Option<std::path::PathBuf>,
+    /// A saved snapshot to start from (restore after a server restart).
+    pub restore: Option<Vec<u8>>,
 }
 
 /// Cheap, cloneable handle to a running block.
@@ -239,6 +247,7 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
 
     // libghostty terminals are not `Send`: the engine is created on the actor thread.
     let engine_cfg = spec.engine.clone();
+    let restore = spec.restore;
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
     let mut actor = ActorParts {
         id: spec.id,
@@ -249,9 +258,20 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
         events,
         session,
     };
-    thread::Builder::new()
-        .name(name("blk"))
-        .spawn(move || match Engine::new(&engine_cfg) {
+    thread::Builder::new().name(name("blk")).spawn(move || {
+        match restore
+            .and_then(|bytes| match Engine::restore(&engine_cfg, &bytes) {
+                Ok(engine) => Some(Ok(engine)),
+                Err(e) => {
+                    tracing::warn!(
+                        "block {}: saved screen unreadable ({e:?}); starting empty",
+                        actor.id
+                    );
+                    None
+                }
+            })
+            .unwrap_or_else(|| Engine::new(&engine_cfg))
+        {
             Ok(engine) => {
                 // From this thread, so it precedes every block.updated the actor emits. The
                 // host holds its block table until the block is listed, so a client that
@@ -266,7 +286,8 @@ pub fn spawn(spec: SpawnSpec, events: Arc<Events>) -> anyhow::Result<BlockHandle
                 let _ = actor.killer.kill();
                 let _ = ready_tx.send(Err(format!("libghostty: {e:?}")));
             }
-        })?;
+        }
+    })?;
     ready_rx
         .recv()
         .map_err(|_| anyhow::anyhow!("block thread died during startup"))?
@@ -465,6 +486,13 @@ impl Actor {
             BlockCmd::Capture { lines, reply } => {
                 let text = self.engine.plain_text().unwrap_or_default();
                 let _ = reply.send(last_lines(&text, lines));
+            }
+            BlockCmd::Save { since, reply } => {
+                let offset = self.engine.offset();
+                let saved = (since != Some(offset))
+                    .then(|| self.engine.snapshot().ok().map(|bytes| (offset, bytes)))
+                    .flatten();
+                let _ = reply.send(saved);
             }
             BlockCmd::Close => {
                 let _ = self.killer.kill();

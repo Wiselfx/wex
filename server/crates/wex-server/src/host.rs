@@ -94,34 +94,85 @@ impl Host {
             }
             other => other,
         };
-        let id = BlockId::new();
         let command = if req.command.is_empty() {
             self.config.default_command.clone()
         } else {
             req.command
         };
-        let handle = block::spawn(
+        let handle = self.spawn(
+            BlockId::new(),
+            command,
+            cwd,
+            req.env.into_iter().collect(),
+            (req.cols, req.rows),
+            None,
+        )?;
+        let info = handle.info();
+        blocks.insert(info.id, handle);
+        // block::spawn emitted block.created.
+        drop(blocks);
+        Ok(info)
+    }
+
+    /// Starts a saved block again under its ID: the default program in its last working
+    /// directory (else the home directory), below its saved screen and history.
+    pub fn restore_block(
+        &self,
+        id: BlockId,
+        name: &str,
+        cwd: &str,
+        size: (u16, u16),
+        snapshot: Option<Vec<u8>>,
+    ) -> Result<BlockInfo, HostError> {
+        let mut blocks = self.blocks.lock().unwrap_or_else(|e| e.into_inner());
+        if blocks.len() >= self.config.max_blocks as usize {
+            return Err(HostError::LimitReached(self.config.max_blocks));
+        }
+        let cwd = (!cwd.is_empty() && std::path::Path::new(cwd).is_dir()).then(|| cwd.to_owned());
+        let size = (size.0.max(1), size.1.max(1));
+        let handle = self.spawn(
+            id,
+            self.config.default_command.clone(),
+            cwd,
+            Vec::new(),
+            size,
+            snapshot,
+        )?;
+        if !name.is_empty() {
+            handle.send(BlockCmd::Rename(name.to_owned()));
+        }
+        let info = handle.info();
+        blocks.insert(id, handle);
+        Ok(info)
+    }
+
+    fn spawn(
+        &self,
+        id: BlockId,
+        command: Vec<String>,
+        cwd: Option<String>,
+        env: Vec<(String, String)>,
+        (cols, rows): (u16, u16),
+        restore: Option<Vec<u8>>,
+    ) -> Result<BlockHandle, HostError> {
+        Ok(block::spawn(
             SpawnSpec {
                 id,
                 command,
                 cwd,
-                env: req.env.into_iter().collect(),
+                env,
                 engine: EngineConfig {
-                    cols: req.cols,
-                    rows: req.rows,
+                    cols,
+                    rows,
                     scrollback_bytes: self.config.scrollback_bytes,
                     ..Default::default()
                 },
                 shell_integration: self.config.shell_integration.clone(),
                 socket: self.config.socket.clone(),
+                restore,
             },
             self.events.clone(),
-        )?;
-        let info = handle.info();
-        blocks.insert(id, handle);
-        // block::spawn emitted block.created.
-        drop(blocks);
-        Ok(info)
+        )?)
     }
 
     pub fn get(&self, id: BlockId) -> Result<BlockHandle, HostError> {
@@ -254,6 +305,14 @@ impl Host {
             });
         }
         Ok(result?)
+    }
+
+    /// Every session, to save for a restart.
+    pub fn saved_sessions(&self) -> Vec<layout::Session> {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .saved()
     }
 
     /// Starts every block of `input`, or none: a failure closes those already started.

@@ -18,6 +18,11 @@ impl Server {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("server.sock");
+        let child = Self::spawn(&dir, &socket);
+        Self { child, dir, socket }
+    }
+
+    fn spawn(dir: &Path, socket: &Path) -> Child {
         let child = Command::new(env!("CARGO_BIN_EXE_wex-server"))
             .args(["--listen", &format!("unix://{}", socket.display())])
             .args(["--command", "/bin/sh", "--no-shell-integration"])
@@ -32,7 +37,20 @@ impl Server {
             assert!(Instant::now() < deadline, "server did not start");
             std::thread::sleep(Duration::from_millis(20));
         }
-        Self { child, dir, socket }
+        child
+    }
+
+    /// Stops the server as a service manager would (SIGTERM) and starts it again on the
+    /// same state directory.
+    fn restart(&mut self) {
+        let term = Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(term.success());
+        assert!(self.child.wait().unwrap().success());
+        assert!(!self.socket.exists(), "the socket is removed on exit");
+        self.child = Self::spawn(&self.dir, &self.socket);
     }
 
     fn wex(&self, args: &[&str]) -> Output {
@@ -177,4 +195,54 @@ fn sessions_split_and_zoom_blocks() {
     let short = &session[session.len() - 8..];
     stdout(&server.wex(&["session", "rm", short]));
     assert_eq!(stdout(&server.wex(&["ls"])), "");
+}
+
+#[test]
+fn sessions_come_back_after_a_restart() {
+    let mut server = Server::start("restore");
+    stdout(&server.wex(&["session", "new", "--label", "api", "--name", "editor"]));
+    let below = stdout(&server.wex(&["split", "-b", "editor", "-v", "--name", "tests"]));
+    let below = below.trim().to_owned();
+    stdout(&server.wex(&["window", "--label", "logs"]));
+    stdout(&server.wex(&["send", "-b", "editor", "-r", "echo before-$((6*7))"]));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !stdout(&server.wex(&["capture", "-b", "editor"])).contains("before-42") {
+        assert!(Instant::now() < deadline, "no output");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let before: serde_json::Value =
+        serde_json::from_str(&stdout(&server.wex(&["tree", "--json"]))).unwrap();
+
+    server.restart();
+
+    let after: serde_json::Value =
+        serde_json::from_str(&stdout(&server.wex(&["tree", "--json"]))).unwrap();
+    assert_eq!(after["id"], before["id"]);
+    assert_eq!(after["label"], "api");
+    assert_eq!(after["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(after["windows"][1]["label"], "logs");
+    assert_eq!(
+        after["windows"][0]["layout"],
+        before["windows"][0]["layout"]
+    );
+    assert_eq!(
+        after["windows"][0]["focused_block"],
+        before["windows"][0]["focused_block"]
+    );
+    assert_eq!(
+        after["windows"][0]["layout"]["split"]["after"]["block"],
+        below.as_str()
+    );
+    let ls = stdout(&server.wex(&["ls"]));
+    assert!(ls.contains("editor") && ls.contains("tests"), "{ls}");
+    let text = stdout(&server.wex(&["capture", "-b", "editor"]));
+    assert!(text.contains("before-42"), "history kept: {text}");
+    assert!(text.contains("[restored after server restart]"), "{text}");
+    // The restored shell runs.
+    stdout(&server.wex(&["send", "-b", "editor", "-r", "echo after-$((6*7))"]));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !stdout(&server.wex(&["capture", "-b", "editor"])).contains("after-42") {
+        assert!(Instant::now() < deadline, "restored shell does not answer");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

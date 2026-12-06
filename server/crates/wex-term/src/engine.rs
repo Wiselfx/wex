@@ -18,6 +18,8 @@ use libghostty_vt::{
     error::Error,
     fmt::{Format, Formatter},
     report::SizeReportSize,
+    screen::Screen,
+    snapshot::Decoder,
     terminal::{CompressionMode, MemoryUsage},
 };
 
@@ -223,9 +225,36 @@ pub struct Engine {
     offset: u64,
 }
 
+/// Leaves a full-screen program's screen for the main one, restoring its cursor.
+const LEAVE_ALTERNATE: &[u8] = b"\x1b[?1049l";
+/// Written after a restored screen: modes a program set back to their defaults (the shell
+/// that follows did not set them), then a dim note on a line of its own.
+const RESTORED_NOTE: &[u8] = b"\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[<u\r\n\x1b[2m[restored after server restart]\x1b[0m\r\n";
+
 impl Engine {
     pub fn new(cfg: &EngineConfig) -> Result<Self, Error> {
-        let mut term = Terminal::new(cfg.cols, cfg.rows)?;
+        Self::with_terminal(Terminal::new(cfg.cols, cfg.rows)?, cfg)
+    }
+
+    /// A terminal holding a saved snapshot's screen and history, ready for a new program
+    /// below a note that marks the restart.
+    pub fn restore(cfg: &EngineConfig, snapshot: &[u8]) -> Result<Self, Error> {
+        let mut decoder = Decoder::new_buf(snapshot)?;
+        decoder.set_compress_history_enabled(true)?;
+        let mut engine = Self::with_terminal(decoder.decode()?, cfg)?;
+        if engine
+            .term
+            .active_screen()
+            .is_ok_and(|s| s == Screen::Alternate)
+        {
+            engine.term.vt_write(LEAVE_ALTERNATE);
+        }
+        engine.term.vt_write(RESTORED_NOTE);
+        engine.take_effects();
+        Ok(engine)
+    }
+
+    fn with_terminal(mut term: Terminal<'static>, cfg: &EngineConfig) -> Result<Self, Error> {
         term.set_scrollback_max_bytes(Some(cfg.scrollback_bytes))?;
         term.set_continuation_max_bytes(CONTINUATION_MAX_BYTES)?;
         term.resize(cfg.cols, cfg.rows, cfg.cell_width_px, cfg.cell_height_px)?;
@@ -403,6 +432,26 @@ mod tests {
         );
         let fx = e.feed(b"ab\x1b[6n");
         assert_eq!(fx.replies, b"\x1b[1;3R");
+    }
+
+    #[test]
+    fn restores_screen_and_history_below_a_note() {
+        let mut e = Engine::new(&EngineConfig::default()).unwrap();
+        for i in 0..100 {
+            e.feed(format!("line {i}\r\n").as_bytes());
+        }
+        e.feed(b"\x1b[?1049h\x1b[?1000hfull screen");
+        let snapshot = e.snapshot().unwrap();
+        let restored = Engine::restore(&EngineConfig::default(), &snapshot).unwrap();
+        assert_eq!(restored.offset(), 0);
+        let text = restored.plain_text().unwrap();
+        assert!(text.contains("line 0\n"), "history kept: {text}");
+        assert!(text.contains("line 99\n"));
+        assert!(!text.contains("full screen"), "back on the main screen");
+        assert!(
+            text.trim_end().ends_with("[restored after server restart]"),
+            "{text}"
+        );
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! block leaves closes); a block is in at most one window of all sessions; every window's
 //! focused block is in its layout; a zoomed block is in its window's layout.
 
+use serde::{Deserialize, Serialize};
 use wex_protocol::{
     ids::{BlockId, SessionId, SplitId, WindowId},
     session::{
@@ -42,13 +43,13 @@ pub enum Change {
 }
 
 /// A layout tree: blocks at the leaves, splits inside.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Node {
     Leaf(BlockId),
     Split(Box<Split>),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Split {
     pub id: SplitId,
     pub direction: SplitDirection,
@@ -336,7 +337,7 @@ fn divide(r: Rect, direction: SplitDirection, ratio: f64) -> (Rect, Rect) {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Window {
     pub id: WindowId,
     /// `Window N`, N counting the session's windows from 1.
@@ -399,7 +400,8 @@ impl Window {
     }
 }
 
-#[derive(Debug, Clone)]
+/// Saved as is for a restart (see [`Sessions::saved`]).
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub id: SessionId,
     picked_label: String,
@@ -513,6 +515,49 @@ pub struct Sessions {
 }
 
 impl Sessions {
+    /// Every session, to save for a restart.
+    pub fn saved(&self) -> Vec<Session> {
+        self.list.clone()
+    }
+
+    /// Puts saved sessions back after a restart, with the blocks `alive` keeps (the ones
+    /// that started again). A window left without blocks goes; focus and zoom on a missing
+    /// block move to the window's first block or end. Sessions beyond the limit are
+    /// dropped.
+    pub fn restore_saved(&mut self, saved: Vec<Session>, alive: impl Fn(BlockId) -> bool) {
+        for mut session in saved {
+            if self.list.len() >= MAX_SESSIONS || self.list.iter().any(|s| s.id == session.id) {
+                continue;
+            }
+            session.windows.retain_mut(|window| {
+                let mut layout = Some(window.layout.clone());
+                for block in window.layout.leaves() {
+                    if !alive(block) || self.list.iter().any(|s| s.window_of(block).is_some()) {
+                        layout = layout.and_then(|l| l.without(block));
+                    }
+                }
+                let Some(layout) = layout else { return false };
+                window.layout = layout;
+                if !window.layout.contains(window.focused) {
+                    window.focused = window.layout.first();
+                }
+                if window.zoomed.is_some_and(|z| !window.layout.contains(z)) {
+                    window.zoomed = None;
+                }
+                true
+            });
+            session.windows.truncate(MAX_WINDOWS);
+            if !session
+                .active
+                .is_some_and(|a| session.windows.iter().any(|w| w.id == a))
+            {
+                session.active = session.windows.first().map(|w| w.id);
+            }
+            self.changes.push(Change::Created(session.id));
+            self.list.push(session);
+        }
+    }
+
     /// Events for what changed since the last call.
     pub fn take_changes(&mut self) -> Vec<Change> {
         std::mem::take(&mut self.changes)
@@ -1196,6 +1241,30 @@ mod tests {
 
     fn window(s: &Sessions, id: SessionId) -> WindowView {
         s.view(id).unwrap().windows[0].clone()
+    }
+
+    #[test]
+    fn restored_sessions_drop_blocks_that_did_not_start() {
+        let (mut s, id, w, [a, b, c]) = three();
+        s.focus_block(id, b).unwrap();
+        s.zoom(id, Some(b), None, Some(true)).unwrap();
+        let saved = s.saved();
+        let mut restored = Sessions::default();
+        restored.restore_saved(saved, |block| block != b);
+        assert_eq!(restored.take_changes(), vec![Change::Created(id)]);
+        let view = restored.view(id).unwrap();
+        assert_eq!(view.label, "work");
+        assert_eq!(view.active_window, Some(w));
+        let window = &view.windows[0];
+        assert_eq!((window.focused_block, window.zoomed_block), (a, None));
+        assert_eq!(
+            restored.get(id).unwrap().windows[0].layout.leaves(),
+            vec![a, c]
+        );
+        // Nothing alive: the window goes, the session stays.
+        let mut empty = Sessions::default();
+        empty.restore_saved(s.saved(), |_| false);
+        assert!(empty.view(id).unwrap().windows.is_empty());
     }
 
     #[test]

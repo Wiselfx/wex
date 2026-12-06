@@ -10,6 +10,7 @@ pub mod download;
 pub mod events;
 pub mod host;
 pub mod layout;
+pub mod persist;
 pub mod ports;
 pub mod process;
 pub mod shell;
