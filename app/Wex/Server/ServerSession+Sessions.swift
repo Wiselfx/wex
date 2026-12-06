@@ -9,7 +9,7 @@ extension ServerSession {
     func createSession(label: String? = nil, cwd: String? = nil) async throws -> BlockInfo {
         let control = try requireControl()
         let view = try await control.call(
-            .sessionCreate(SessionCreate(label: label, layout: .block(BlockSpec(cwd: cwd)))),
+            .sessionCreate(SessionCreate(label: label, layout: .block(BlockSpec(command: host.startupWords, cwd: cwd)))),
             returning: SessionView.self
         )
         store(view)
@@ -24,7 +24,7 @@ extension ServerSession {
     func newWindow(in session: SessionID, cwd: String? = nil) async throws -> BlockInfo {
         let control = try requireControl()
         let result = try await control.call(
-            .sessionNewWindow(NewWindow(session: session, layout: .block(BlockSpec(cwd: cwd)))),
+            .sessionNewWindow(NewWindow(session: session, layout: .block(BlockSpec(command: host.startupWords, cwd: cwd)))),
             returning: NewBlocksResult.self
         )
         return try await started(result, in: session)
@@ -39,7 +39,7 @@ extension ServerSession {
         let result = try await control.call(
             .sessionNewSplit(NewSplit(
                 session: place.session.id, anchor: block, direction: direction, side: side,
-                layout: .block(BlockSpec(cwd: directory(of: block))), focus: true
+                layout: .block(BlockSpec(command: host.startupWords, cwd: directory(of: block))), focus: true
             )),
             returning: NewBlocksResult.self
         )

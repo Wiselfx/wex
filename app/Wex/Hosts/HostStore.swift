@@ -24,6 +24,17 @@ final class HostStore {
         save()
     }
 
+    func update(_ host: SavedHost) {
+        guard let index = hosts.firstIndex(where: { $0.id == host.id }) else { return }
+        hosts[index] = host
+        save()
+    }
+
+    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        hosts.move(fromOffsets: source, toOffset: destination)
+        save()
+    }
+
     func remove(atOffsets offsets: IndexSet) {
         hosts.remove(atOffsets: offsets)
         save()

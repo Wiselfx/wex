@@ -7,6 +7,9 @@ struct HostListView: View {
     @State private var isShowingTailnet = false
     @State private var isShowingSettings = false
     @State private var path: [SavedHost] = []
+    @State private var editingHost: SavedHost?
+    @State private var removing: SavedHost?
+    @State private var isScanningFirst = false
     /// A `wex://add` link to confirm.
     @Binding var incoming: HostLink?
 
@@ -22,18 +25,27 @@ struct HostListView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .contextMenu {
+                        Button("Edit…", systemImage: "pencil") { editingHost = host }
+                        Button("Remove…", systemImage: "trash", role: .destructive) { removing = host }
+                    }
+                    .swipeActions {
+                        Button("Remove", systemImage: "trash", role: .destructive) { removing = host }
+                        Button("Edit", systemImage: "pencil") { editingHost = host }
+                    }
                 }
-                .onDelete(perform: store.remove)
+                .onMove(perform: store.move)
             }
             .overlay {
                 if store.hosts.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Servers", systemImage: "server.rack")
-                    } description: {
-                        Text("No wex-server addresses stored.")
-                    } actions: {
-                        Button("Add Server") { isAdding = true }
+                    FirstRunView {
+                        isScanningFirst = true
+                    } signIn: {
+                        isShowingTailnet = true
+                    } enterAddress: {
+                        isAdding = true
                     }
+                    .background(Color(.systemGroupedBackground))
                 }
             }
             .navigationTitle("Wex")
@@ -50,6 +62,22 @@ struct HostListView: View {
                 ToolbarItem(placement: .secondaryAction) {
                     Button("Settings", systemImage: "gear") { isShowingSettings = true }
                 }
+            }
+            .sheet(isPresented: $isScanningFirst) {
+                AddHostView(startsScanning: true)
+            }
+            .sheet(item: $editingHost) { host in
+                AddHostView(editing: host)
+            }
+            .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: isRemoving, titleVisibility: .visible, presenting: removing) { host in
+                Button("Remove Server", role: .destructive) {
+                    if let index = store.hosts.firstIndex(of: host) {
+                        store.remove(atOffsets: [index])
+                        path.removeAll { $0.id == host.id }
+                    }
+                }
+            } message: { _ in
+                Text("This removes the saved address. Sessions on the server keep running.")
             }
             .sheet(isPresented: $isAdding) {
                 AddHostView()
@@ -69,5 +97,9 @@ struct HostListView: View {
             guard let request, let host = store.hosts.first(where: { $0.id == request.host }) else { return }
             if path != [host] { path = [host] }
         }
+    }
+
+    private var isRemoving: Binding<Bool> {
+        Binding { removing != nil } set: { if !$0 { removing = nil } }
     }
 }

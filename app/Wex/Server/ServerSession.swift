@@ -36,7 +36,7 @@ final class ServerSession {
     /// The device has a network path (false: the reconnect reason says so).
     private(set) var isOnline = true
     @ObservationIgnored private var wakeUp: AsyncStream<Void>.Continuation?
-    private let host: SavedHost
+    let host: SavedHost
     /// Files opened from terminals, in Caches (the system may clear it).
     private let downloads = DownloadCache(
         directory: URL.cachesDirectory.appending(path: "downloads", directoryHint: .isDirectory)
@@ -163,7 +163,7 @@ final class ServerSession {
 
     func createBlock(cwd: String? = nil, cols: UInt16 = 80, rows: UInt16 = 24) async throws -> BlockInfo {
         let control = try requireControl()
-        let info = try await control.call(.blockCreate(BlockCreate(cwd: cwd, cols: cols, rows: rows)), returning: BlockInfo.self)
+        let info = try await control.call(.blockCreate(BlockCreate(command: host.startupWords, cwd: cwd, cols: cols, rows: rows)), returning: BlockInfo.self)
         upsert(info)
         return info
     }
