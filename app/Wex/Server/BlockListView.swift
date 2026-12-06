@@ -44,6 +44,8 @@ struct BlockListView: View {
     /// Folded groups of the activity view grouped by priority.
     @State private var collapsedStates: Set<Activity.State> = []
     @Namespace private var activitySpace
+    /// Which row has its swipe tray open.
+    @State private var trays = SwipeTrayController()
     @State private var query = ""
     @State private var isSearching = false
     /// A command from the terminal's palette, held while a terminal is open.
@@ -125,17 +127,19 @@ struct BlockListView: View {
         }
         .animation(Motion.fading(Motion.fade), value: emptyReason)
         .animation(Motion.fading(Motion.fade), value: showsOfflineBlock)
+        .onScrollPhaseChange { _, phase in
+            if phase.isScrolling { trays.close() }
+        }
+        .overlay(alignment: .top) {
+            UndoCloseBanner(server: session, edge: .top, failed: show)
+        }
         .safeAreaBar(edge: .bottom) {
-            VStack(spacing: 0) {
-                UndoCloseBanner(server: session, failed: show)
-                BlockListBottomBar(
-                    query: $query, isSearching: $isSearching, sortsByActivity: $sortByActivity,
-                    onlyActivity: $onlyActivity, grouping: $grouping, showsIdle: $showsIdle,
-                    attentionCount: attentionCount, openSettings: { isShowingSettings = true },
-                    markAllRead: session.markAllSeen
-                )
-            }
-            .animation(Motion.fading(Motion.state), value: session.lastClosed)
+            BlockListBottomBar(
+                query: $query, isSearching: $isSearching, sortsByActivity: $sortByActivity,
+                onlyActivity: $onlyActivity, grouping: $grouping, showsIdle: $showsIdle,
+                attentionCount: attentionCount, openSettings: { isShowingSettings = true },
+                markAllRead: session.markAllSeen
+            )
         }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbarBackgroundVisibility(.hidden, for: .bottomBar)
@@ -208,8 +212,8 @@ struct BlockListView: View {
             let windows = shownWindows(item)
             if !windows.isEmpty || !isFiltering {
                 Section(isExpanded: expanded(item)) {
-                    ForEach(windows) { window in
-                        windowRow(window, in: item)
+                    ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
+                        windowRow(window, in: item, index: index, count: windows.count)
                     }
                 } header: {
                     sessionHeader(item)
@@ -324,51 +328,58 @@ struct BlockListView: View {
 
     /// Rows for `blocks`: the normal row, or the activity row.
     private func rows(_ blocks: [BlockInfo], activityRows: Bool = false) -> some View {
-        ForEach(blocks) { block in
-            Button {
-                openBlock = block
-            } label: {
-                if activityRows {
-                    ActivityRow(
-                        block: block, sessionLabel: grouping == .priority ? session.place(of: block.id)?.session.label : nil,
-                        needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block),
-                        isOpen: session.shownBlock == block.id
-                    )
+        ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+            SwipeActionRow(id: block.id, trays: trays) {
+                startRename(block)
+            } close: {
+                Task { await close(block) }
+            } content: {
+                blockButton(block, activityRows: activityRows)
+            }
+            .modifier(RowExitStagger(index: index, count: blocks.count))
+        }
+    }
+
+    /// A terminal's row: opens it; its context menu holds the row's other commands.
+    private func blockButton(_ block: BlockInfo, activityRows: Bool) -> some View {
+        Button {
+            openBlock = block
+        } label: {
+            if activityRows {
+                ActivityRow(
+                    block: block, sessionLabel: grouping == .priority ? session.place(of: block.id)?.session.label : nil,
+                    needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block),
+                    isOpen: session.shownBlock == block.id
+                )
+            } else {
+                BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys), needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block))
+            }
+        }
+        .foregroundStyle(.primary)
+        .modifier(ActivityRowGlide(block: block.id, namespace: activitySpace, isActive: activityRows))
+        .contextMenu {
+            if supportsMultipleWindows {
+                Button("Open in New Window", systemImage: "macwindow.badge.plus") {
+                    openWindow(id: TerminalWindow.sceneID, value: TerminalWindowTarget(host: host.id, block: block.id.rawValue))
+                }
+            }
+            Button("Rename", systemImage: "pencil") { startRename(block) }
+            if ledger.isMuted(block) {
+                Button("Unmute", systemImage: "bell") { session.setMuted(block.id, false) }
+            } else {
+                if ledger.needsAttention(block) {
+                    Button("Mark as Read", systemImage: "circle") { session.markSeen(block.id) }
                 } else {
-                    BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys), needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block))
+                    Button("Mark as Unread", systemImage: "circle.fill") { session.markUnread(block.id) }
+                }
+                Button("Mute", systemImage: "bell.slash") { session.setMuted(block.id, true) }
+            }
+            if session.place(of: block.id) != nil {
+                Button("Detach from Window", systemImage: "rectangle.portrait.and.arrow.right") {
+                    Task { await detach(block) }
                 }
             }
-            .foregroundStyle(.primary)
-            .modifier(ActivityRowGlide(block: block.id, namespace: activitySpace, isActive: activityRows))
-            .swipeActions {
-                Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
-                Button("Rename", systemImage: "pencil") { startRename(block) }
-                    .tint(.indigo)
-            }
-            .contextMenu {
-                if supportsMultipleWindows {
-                    Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                        openWindow(id: TerminalWindow.sceneID, value: TerminalWindowTarget(host: host.id, block: block.id.rawValue))
-                    }
-                }
-                Button("Rename", systemImage: "pencil") { startRename(block) }
-                if ledger.isMuted(block) {
-                    Button("Unmute", systemImage: "bell") { session.setMuted(block.id, false) }
-                } else {
-                    if ledger.needsAttention(block) {
-                        Button("Mark as Read", systemImage: "circle") { session.markSeen(block.id) }
-                    } else {
-                        Button("Mark as Unread", systemImage: "circle.fill") { session.markUnread(block.id) }
-                    }
-                    Button("Mute", systemImage: "bell.slash") { session.setMuted(block.id, true) }
-                }
-                if session.place(of: block.id) != nil {
-                    Button("Detach from Window", systemImage: "rectangle.portrait.and.arrow.right") {
-                        Task { await detach(block) }
-                    }
-                }
-                Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
-            }
+            Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
         }
     }
 
@@ -420,45 +431,42 @@ struct BlockListView: View {
         }
     }
 
-    /// One window: its focused pane's row, with the pane count; opens on that pane.
-    private func windowRow(_ window: WindowView, in item: SessionView) -> some View {
-        let block = session.blocks.first { $0.id == window.focusedBlock }
-        return Group {
-            if let block {
-                Button {
-                    openBlock = block
-                } label: {
-                    BlockRow(
-                        block: block, forwarded: Set(session.forwardedPorts.keys),
-                        needsAttention: window.layout.blocks.contains { id in session.blocks.first { $0.id == id }.map { ledger.needsAttention($0) } ?? false },
-                        isMuted: ledger.isMuted(block), panes: window.layout.blocks.count
-                    )
-                }
-                .foregroundStyle(.primary)
-                .swipeActions {
-                    Button("Close", systemImage: "xmark", role: .destructive) { Task { await closeWindow(window, in: item) } }
-                    Button("Rename", systemImage: "pencil") {
-                        renamingWindow = (item, window)
-                        newWindowLabel = window.label
-                        isRenamingWindow = true
-                    }
-                    .tint(.indigo)
-                }
-                .contextMenu {
-                    if supportsMultipleWindows {
-                        Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                            openWindow(id: TerminalWindow.sceneID, value: TerminalWindowTarget(host: host.id, block: block.id.rawValue))
-                        }
-                    }
-                    Button("Rename Window…", systemImage: "pencil") {
-                        renamingWindow = (item, window)
-                        newWindowLabel = window.label
-                        isRenamingWindow = true
-                    }
-                    readAndMute(block)
-                    Button("Close Window", systemImage: "xmark", role: .destructive) { Task { await closeWindow(window, in: item) } }
+    /// One window: its focused pane's row, with the pane count; opens on that pane. `index` of
+    /// `count` is its place among its session's rows.
+    @ViewBuilder private func windowRow(_ window: WindowView, in item: SessionView, index: Int, count: Int) -> some View {
+        if let block = session.blocks.first(where: { $0.id == window.focusedBlock }) {
+            SwipeActionRow(id: window.id, trays: trays) {
+                startRename(window, in: item)
+            } close: {
+                Task { await closeWindow(window, in: item) }
+            } content: {
+                windowButton(window, block: block, in: item)
+            }
+            .modifier(RowExitStagger(index: index, count: count))
+        }
+    }
+
+    /// A window's row button, its context menu holding the row's other commands.
+    private func windowButton(_ window: WindowView, block: BlockInfo, in item: SessionView) -> some View {
+        Button {
+            openBlock = block
+        } label: {
+            BlockRow(
+                block: block, forwarded: Set(session.forwardedPorts.keys),
+                needsAttention: window.layout.blocks.contains { id in session.blocks.first { $0.id == id }.map { ledger.needsAttention($0) } ?? false },
+                isMuted: ledger.isMuted(block), panes: window.layout.blocks.count
+            )
+        }
+        .foregroundStyle(.primary)
+        .contextMenu {
+            if supportsMultipleWindows {
+                Button("Open in New Window", systemImage: "macwindow.badge.plus") {
+                    openWindow(id: TerminalWindow.sceneID, value: TerminalWindowTarget(host: host.id, block: block.id.rawValue))
                 }
             }
+            Button("Rename Window…", systemImage: "pencil") { startRename(window, in: item) }
+            readAndMute(block)
+            Button("Close Window", systemImage: "xmark", role: .destructive) { Task { await closeWindow(window, in: item) } }
         }
     }
 
@@ -575,6 +583,12 @@ struct BlockListView: View {
         case .focusSearch:
             withAnimation(Motion.morphing(Motion.chrome)) { isSearching = true }
         }
+    }
+
+    private func startRename(_ window: WindowView, in item: SessionView) {
+        renamingWindow = (item, window)
+        newWindowLabel = window.label
+        isRenamingWindow = true
     }
 
     private func startRename(_ block: BlockInfo) {

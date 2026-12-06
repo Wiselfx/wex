@@ -142,7 +142,6 @@ struct TerminalScreen: View {
                 show(reopened.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
             } failed: { actionError = $0.localizedDescription }
         }
-        .animation(Motion.fading(Motion.state), value: server.lastClosed)
         .onChange(of: blockID, initial: true) { history.visit(blockID) }
         .userActivity(TerminalActivity.type) { activity in
             TerminalActivity.describe(activity, host: server.host, block: block)

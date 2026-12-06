@@ -1,71 +1,74 @@
 import SwiftUI
+import UIKit
+import WexClient
 import WexProtocol
 
-/// "Closed NAME · Undo" for a few seconds after a terminal closes; a swipe toward its edge
-/// or sideways dismisses it. The server holds the block for ``ServerSession/undoHold``; the
-/// palette's Reopen Closed Terminal works after the banner is gone.
+/// "Terminal Closed" with Undo Close and Dismiss, at the top of the screen for a few seconds after a
+/// terminal closes (``UndoNoticePill``). The server holds the block for ``ServerSession/undoHold``;
+/// the palette's Reopen Closed Terminal works after the notice is gone. When an undo finds nothing
+/// held, the notice says so and offers no Undo.
 struct UndoCloseBanner: View {
     let server: ServerSession
-    var edge: VerticalEdge = .bottom
+    /// The edge the notice sits at and leaves toward.
+    var edge: VerticalEdge = .top
     var reopened: (BlockInfo) -> Void = { _ in }
     let failed: (any Error) -> Void
 
-    /// How long the banner stays.
-    static let shown: Duration = .seconds(8)
-    @State private var drag: CGSize = .zero
+    /// How long the notice stays.
+    static let shown: Duration = .seconds(4)
+    /// How long it stays while VoiceOver runs.
+    static let shownWithVoiceOver: Duration = .seconds(15)
+    /// Points between the notice and the edge of the safe area.
+    static let edgeMargin: CGFloat = 8
+    /// Points between the notice and the sides of the screen.
+    static let sideMargin: CGFloat = 16
+
+    static func timeout(voiceOver: Bool) -> Duration {
+        voiceOver ? shownWithVoiceOver : shown
+    }
 
     var body: some View {
-        if let closed = server.lastClosed {
-            HStack(spacing: 12) {
-                Text("Closed \(closed.name)")
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Button("Undo") {
-                    Task {
-                        do {
-                            reopened(try await server.undoClose())
-                        } catch {
-                            failed(error)
-                        }
-                    }
-                }
-                .bold()
+        ZStack {
+            if let notice = server.lastClosed {
+                UndoNoticePill(notice: notice, edge: edge, undo: undo, dismiss: dismiss, finish: finish)
+                    .padding(edge == .top ? .top : .bottom, Self.edgeMargin)
+                    .padding(.horizontal, Self.sideMargin)
+                    .transition(.moving(.move(edge: edge == .top ? .top : .bottom).combined(with: .opacity)))
+                    .task(id: notice.token) { await hold(notice) }
             }
-            .font(.callout)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .offset(drag)
-            .gesture(dismissal)
-            .padding(edge == .bottom ? .bottom : .top, 12)
-            .transition(.moving(.move(edge: edge == .bottom ? .bottom : .top).combined(with: .opacity)))
-            .task(id: closed.id) {
-                try? await Task.sleep(for: Self.shown)
-                guard !Task.isCancelled, server.lastClosed == closed else { return }
-                withAnimation(Motion.fading(Motion.state)) { server.lastClosed = nil }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAction(named: "Dismiss") { server.lastClosed = nil }
-            .accessibilityAction(named: "Undo") {
-                Task { if let info = try? await server.undoClose() { reopened(info) } }
+        }
+        .animation(Motion.morphing(Motion.noticeIn), value: server.lastClosed)
+        .ignoresSafeArea(.keyboard)
+    }
+
+    /// Announces the notice, then clears it once its time is up unless another replaced it.
+    private func hold(_ notice: UndoNotice) async {
+        UIAccessibility.post(notification: .announcement, argument: notice.announcement)
+        try? await Task.sleep(for: Self.timeout(voiceOver: UIAccessibility.isVoiceOverRunning))
+        guard !Task.isCancelled, server.lastClosed == notice else { return }
+        dismiss()
+    }
+
+    private func undo() {
+        Task {
+            do {
+                reopened(try await server.undoClose())
+            } catch let ClientError.server(error) where error.code == .notFound {
+                server.lastClosed = UndoNotice(kind: .nothingToUndo)
+            } catch {
+                failed(error)
             }
         }
     }
 
-    /// Follows the finger toward the edge or sideways; far or fast enough dismisses.
-    private var dismissal: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                let toward = edge == .bottom ? max(value.translation.height, 0) : min(value.translation.height, 0)
-                drag = CGSize(width: value.translation.width, height: toward)
-            }
-            .onEnded { value in
-                let predicted = value.predictedEndTranslation
-                let far = abs(predicted.width) > 120 || (edge == .bottom ? predicted.height > 60 : predicted.height < -60)
-                withAnimation(Motion.fading(Motion.state)) {
-                    if far { server.lastClosed = nil }
-                    drag = .zero
-                }
-            }
+    private func dismiss() {
+        withAnimation(Motion.morphing(Motion.noticeIn)) { server.lastClosed = nil }
+    }
+
+    /// Clears the notice without a second motion: it already left the screen.
+    private func finish() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { server.lastClosed = nil }
     }
 }

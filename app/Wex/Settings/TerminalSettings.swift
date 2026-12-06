@@ -158,6 +158,28 @@ final class TerminalSettings {
         didSet { defaults.set(prefersGeneratedTitles, forKey: Key.prefersGeneratedTitles) }
     }
 
+    /// Seconds the server holds a closed terminal for Undo Close; 0 keeps none and shows no notice.
+    var undoCloseSeconds: Int {
+        didSet {
+            let clamped = Self.clampedUndoCloseSeconds(undoCloseSeconds)
+            if clamped != undoCloseSeconds { undoCloseSeconds = clamped }
+            defaults.set(clamped, forKey: Self.undoCloseKey)
+        }
+    }
+
+    static let undoCloseKey = "closing.undoSeconds"
+    static let undoCloseRange = 0...300
+    static let defaultUndoCloseSeconds = 60
+
+    static func clampedUndoCloseSeconds(_ seconds: Int) -> Int {
+        min(max(seconds, undoCloseRange.lowerBound), undoCloseRange.upperBound)
+    }
+
+    /// The stored Undo Length, for code that has no settings object.
+    static var storedUndoCloseSeconds: Int {
+        clampedUndoCloseSeconds(UserDefaults.standard.object(forKey: undoCloseKey) as? Int ?? defaultUndoCloseSeconds)
+    }
+
     /// The system status bar is hidden over terminals.
     var hidesStatusBar: Bool {
         didSet { defaults.set(hidesStatusBar, forKey: Key.hidesStatusBar) }
@@ -322,6 +344,9 @@ final class TerminalSettings {
         animationStyle = defaults.string(forKey: AnimationStyle.key).flatMap(AnimationStyle.init) ?? .snappy
         tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
         hidesStatusBar = defaults.bool(forKey: Key.hidesStatusBar)
+        undoCloseSeconds = Self.clampedUndoCloseSeconds(
+            defaults.object(forKey: Self.undoCloseKey) as? Int ?? Self.defaultUndoCloseSeconds
+        )
         prefersGeneratedTitles = defaults.bool(forKey: Key.prefersGeneratedTitles)
         evensOutPanes = defaults.object(forKey: Key.evensOutPanes) as? Bool ?? true
         matchesProgramBackgrounds = defaults.object(forKey: Key.matchesProgramBackgrounds) as? Bool ?? true

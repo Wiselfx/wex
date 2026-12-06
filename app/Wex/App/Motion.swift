@@ -53,6 +53,16 @@ enum Motion {
     static let pop = Animation.spring(duration: 0.32, bounce: 0.2)
     /// Status notices arriving, changing and leaving.
     static let notice = Animation.spring(response: 0.5, dampingFraction: 0.85)
+    /// The close notice arriving or leaving on its own: a small bounce.
+    static let noticeIn = Animation.spring(duration: 0.3, bounce: 0.15)
+    /// The close notice flying off after a drag toward its edge.
+    static let noticeOut = Animation.easeOut(duration: 0.25)
+    /// The close notice springing back after a drag that fell short.
+    static let noticeReturn = Animation.spring(duration: 0.25, bounce: 0)
+    /// A swiped row settling open or shut after the finger lifts: critically damped.
+    static let swipeSettle = Animation.spring(duration: 0.3, bounce: 0)
+    /// A row leaving the list: slides off and fades, gathering speed.
+    static let rowExit = Animation.easeIn(duration: 0.3)
     /// A group of rows folding open or shut, its chevron turning with it.
     static let fold = Animation.easeInOut(duration: 0.28)
     /// The list swapping between the terminals and the activity view: a soft spring, a small bounce.

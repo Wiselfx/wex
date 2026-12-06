@@ -338,34 +338,35 @@ final class ServerSession {
         _ = try await control.call(.blockWrite(BlockWrite(block: block, data: text)), returning: EmptyResult.self)
     }
 
-    /// How long the server holds a closed block for ``undoClose()``.
-    static let undoHold: Duration = .seconds(120)
+    /// How long the server holds a closed block for ``undoClose()``: the Undo Length setting.
+    static var undoHold: Duration {
+        .seconds(TerminalSettings.storedUndoCloseSeconds)
+    }
 
     /// Until when the last close can be undone.
     private(set) var undoCloseUntil: ContinuousClock.Instant?
 
     var canUndoClose: Bool { undoCloseUntil.map { $0 > .now } ?? false }
 
-    /// A block just closed, for an Undo banner.
-    struct ClosedBlock: Equatable {
-        let id: BlockID
-        let name: String
-    }
+    /// The notice to show: a block just closed, or an undo that found nothing. Cleared when its
+    /// time is up, when it is dismissed, or when the close is undone.
+    var lastClosed: UndoNotice?
 
-    /// The block closed last, until its banner times out or the close is undone.
-    var lastClosed: ClosedBlock?
-
-    /// Closes the block; the server holds it for ``undoHold`` so ``undoClose()`` can reopen it.
+    /// Closes the block. With an undo length above zero the server holds it for ``undoHold`` so
+    /// ``undoClose()`` can reopen it, and a notice offers that; with zero it is gone for good.
     func closeBlock(_ id: BlockID) async throws {
         let control = try requireControl()
         let name = blocks.first { $0.id == id }?.displayName ?? ""
+        let hold = Self.undoHold
+        let seconds = UInt32(hold.components.seconds)
         _ = try await control.call(
-            .blockClose(BlockClose(block: id, undoableForSecs: UInt32(Self.undoHold.components.seconds))),
+            .blockClose(BlockClose(block: id, undoableForSecs: seconds > 0 ? seconds : nil)),
             returning: EmptyResult.self
         )
         blocks.removeAll { $0.id == id }
-        undoCloseUntil = .now + Self.undoHold
-        lastClosed = ClosedBlock(id: id, name: name.isEmpty ? String(localized: "Terminal") : name)
+        guard seconds > 0 else { return }
+        undoCloseUntil = .now + hold
+        lastClosed = UndoNotice(kind: .terminal, name: name.isEmpty ? String(localized: "Terminal") : name)
     }
 
     /// Reopens the block closed most recently, if the server still holds it.

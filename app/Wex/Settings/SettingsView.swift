@@ -46,6 +46,7 @@ struct SettingsView: View {
                     page("Interface") {
                         appearanceSection
                         panesSection
+                        closingSection
                     }
                 } label: {
                     SettingsRow(title: "Interface", systemImage: "circle.lefthalf.filled", color: .indigo, value: colorSchemeName)
@@ -96,6 +97,7 @@ struct SettingsView: View {
         Form {
             if shows(.appearance) { appearanceSection }
             if shows(.panes) { panesSection }
+            if shows(.closing) { closingSection }
             if shows(.font) { fontSection }
             if shows(.theme) { themeSection }
             if shows(.cursor) { cursorSection }
@@ -192,6 +194,25 @@ struct SettingsView: View {
             Text("Panes")
         } footer: {
             Text("A window's panes get equal shares when one opens or closes. Dividers dragged by hand stay put.")
+        }
+    }
+
+    @ViewBuilder private var closingSection: some View {
+        @Bindable var settings = settings
+        Section {
+            Stepper(value: $settings.undoCloseSeconds, in: TerminalSettings.undoCloseRange, step: 10) {
+                LabeledContent("Undo Length") {
+                    if settings.undoCloseSeconds == 0 {
+                        Text("Off")
+                    } else {
+                        Text(Duration.seconds(settings.undoCloseSeconds), format: Duration.UnitsFormatStyle.units(allowed: [.minutes, .seconds], width: .narrow))
+                    }
+                }
+            }
+        } header: {
+            Text("Closing")
+        } footer: {
+            Text("How long the server keeps a closed terminal for Undo Close and Reopen Closed Terminal. Off keeps none and shows no notice. The notice itself stays a few seconds.")
         }
     }
 
