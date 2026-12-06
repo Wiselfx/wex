@@ -37,8 +37,8 @@ jobs:
       - name: Build libghostty-vt
         run: '[ -f app/WexKit/Vendor/linux/lib/libghostty-vt.a ] || scripts/build-libghostty.sh'
 
-      # Ubuntu 24.04's libcurl has no WebSocket support, which Foundation needs on Linux, so
-      # the end-to-end suite (skipped here without a server binary) runs on the macOS job.
+      # The end-to-end suite needs a server binary and a libcurl with WebSocket support
+      # (Ubuntu 24.04's has none); it runs locally in scripts/check.sh instead.
       - name: Test
         run: swift test --package-path app/WexKit
 
@@ -76,26 +76,9 @@ jobs:
       - name: Build libghostty-vt xcframework
         run: '[ -d app/WexKit/Vendor/GhosttyVt.xcframework ] || scripts/build-libghostty.sh'
 
-      - name: Rust toolchain (for the end-to-end suite's server)
-        run: |
-          command -v rustup >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Cache server build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            server/target
-          key: wexkit-server-${{ runner.os }}-${{ hashFiles('server/Cargo.lock', 'ghostty.pin') }}
-          restore-keys: wexkit-server-${{ runner.os }}-
-
-      - name: Build wex-server (macOS)
-        # The embedded Tailscale is irrelevant to these tests; skip its Go build.
-        run: cargo build --locked -p wex-server --no-default-features --manifest-path server/Cargo.toml
-
-      - name: Test WexKit (macOS, includes the Swift client against the real server)
+      # The end-to-end suite (Swift client against a real wex-server) runs locally:
+      # scripts/check.sh builds the server and points the suite at it.
+      - name: Test WexKit (macOS)
         run: swift test --package-path app/WexKit
 
       - name: Test WexKit on an iPhone simulator
