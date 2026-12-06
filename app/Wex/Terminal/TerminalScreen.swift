@@ -27,6 +27,9 @@ struct TerminalScreen: View {
     /// The shown page's session.
     @State private var session: TerminalSession?
     @State private var showsPalette = false
+    /// The terminal had the keyboard when the palette opened: it gets it back when the
+    /// palette closes (the palette's search field takes it meanwhile).
+    @State private var paletteTookKeyboard = false
     /// Chosen in the palette; runs when its sheet has gone.
     @State private var pendingCommand: PaletteCommand?
     @State private var showsSettings = false
@@ -128,7 +131,7 @@ struct TerminalScreen: View {
                 pull = distance
             } ended: { armed in
                 withAnimation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.85))) { pull = 0 }
-                if armed { showsPalette = true }
+                if armed { openPalette() }
             }
         }
         .navigationTitle(name(of: blockID))
@@ -178,7 +181,7 @@ struct TerminalScreen: View {
                         blocks: server.blocks, current: blockID, commands: commands, context: context(of:),
                         listening: block.ports, portCommand: { portCommand($0, host: $1) }
                     ) { id in
-                        show(id, keepingKeyboard: session?.hasKeyboard?() ?? false)
+                        show(id, keepingKeyboard: paletteTookKeyboard)
                     } chose: { command in
                         pendingCommand = command
                     } close: {
@@ -289,7 +292,7 @@ struct TerminalScreen: View {
             }
         ) { shown in
             session = shown
-            shown.onShowPalette = { showsPalette = true }
+            shown.onShowPalette = { openPalette() }
             shown.onReopenClosed = { Task { await reopenClosed() } }
             shown.onLayoutCommand = { run($0) }
         } onSwitch: { request, hadKeyboard in
@@ -555,9 +558,17 @@ struct TerminalScreen: View {
         }
     }
 
-    /// Takes the palette card away, then runs the command chosen in it.
+    private func openPalette() {
+        guard !showsPalette else { return }
+        paletteTookKeyboard = hasKeyboard
+        showsPalette = true
+    }
+
+    /// Takes the palette card away, then runs the command chosen in it. With nothing
+    /// chosen, the keyboard comes back if the palette took it.
     private func closePalette() {
         showsPalette = false
+        if pendingCommand == nil, paletteTookKeyboard { session?.showKeyboard?() }
         runPendingCommand()
     }
 

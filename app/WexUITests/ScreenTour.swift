@@ -55,7 +55,7 @@ final class ScreenTour: XCTestCase {
         sleep(2)
         shot("10-two-panes")
 
-        if terminal.exists { terminal.swipeDown() }
+        if terminal.isHittable { terminal.swipeDown() }
         sleep(1)
         shot("11-scrolled")
 
@@ -68,8 +68,12 @@ final class ScreenTour: XCTestCase {
         shot("12-settings")
     }
 
-    /// The terminal: a text view labelled "Terminal" (it takes keyboard input).
-    private var terminal: XCUIElement { app.textViews["Terminal"].firstMatch }
+    /// The terminal on screen: a text view labelled "Terminal" (it takes keyboard input).
+    /// Other panes' terminals wait off screen in the carousel.
+    private var terminal: XCUIElement {
+        let all = app.textViews.matching(identifier: "Terminal")
+        return all.allElementsBoundByIndex.first(where: \.isHittable) ?? all.firstMatch
+    }
 
     private func tap(_ element: XCUIElement, or fallback: XCUIElement? = nil) {
         if element.waitForExistence(timeout: 3) {
