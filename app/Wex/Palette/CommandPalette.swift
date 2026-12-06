@@ -3,9 +3,10 @@ import SwiftUI
 import WexClient
 import WexProtocol
 
-/// Search over the server's terminals and the terminal's commands. With no query: recent
-/// commands, terminals, all commands. Return runs the first result. A chosen command goes
-/// to `choose` as the palette dismisses; the presenter runs it once the sheet is gone, so a
+/// Search over the server's terminals and the terminal's commands, as a card at the top of
+/// the screen: a search field and Close, then results. With no query: recent commands,
+/// terminals, all commands. The first result is lit; Return runs it. A chosen command goes
+/// to `chose` as the palette closes; the presenter runs it once the card is gone, so a
 /// command may present UI of its own.
 struct CommandPalette: View {
     let blocks: [BlockInfo]
@@ -19,8 +20,10 @@ struct CommandPalette: View {
     var portCommand: ((UInt16, String?) -> PaletteCommand)?
     let showBlock: (BlockID) -> Void
     let chose: (PaletteCommand) -> Void
-    @Environment(\.dismiss) private var dismiss
+    /// Takes the palette away.
+    let close: () -> Void
     @State private var query = ""
+    @FocusState private var isSearching: Bool
     @State private var path: [PaletteCommand.Page] = []
     @AppStorage("palette.recent") private var recentIDs = ""
     private static let recentCount = 4
@@ -28,6 +31,13 @@ struct CommandPalette: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if !query.isEmpty, let first = results.first {
+                    // Return runs this one.
+                    switch first {
+                    case let .block(block): row(block).listRowBackground(Color.accentColor.opacity(0.25))
+                    case let .command(command): row(command).listRowBackground(Color.accentColor.opacity(0.25))
+                    }
+                }
                 if query.isEmpty {
                     if !recent.isEmpty {
                         Section("Recent") { ForEach(recent) { row($0) } }
@@ -37,7 +47,7 @@ struct CommandPalette: View {
                     }
                     Section("Commands") { ForEach(commands) { row($0) } }
                 } else {
-                    ForEach(results) { result in
+                    ForEach(results.dropFirst()) { result in
                         switch result {
                         case let .block(block): row(block)
                         case let .command(command): row(command)
@@ -50,29 +60,53 @@ struct CommandPalette: View {
                     ContentUnavailableView.search(text: query)
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search commands and terminals")
-            .onSubmit(of: .search) { results.first.map(choose) }
-            .navigationTitle("Commands")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                }
-            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: PaletteCommand.Page.self) { page in
-                switch page {
-                case .themes: ThemePalettePage()
-                case .forwardPort:
-                    ForwardPortPage(suggested: listening) { port, host in
-                        guard let command = portCommand?(port, host) else { return }
-                        chose(command)
-                        dismiss()
+                Group {
+                    switch page {
+                    case .themes: ThemePalettePage()
+                    case .forwardPort:
+                        ForwardPortPage(suggested: listening) { port, host in
+                            guard let command = portCommand?(port, host) else { return }
+                            chose(command)
+                            close()
+                        }
                     }
                 }
+                .toolbar(.visible, for: .navigationBar)
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .onAppear { isSearching = true }
+    }
+
+    /// The search capsule and Close, as at the top of the card.
+    private var header: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Search commands and terminals", text: $query)
+                    .focused($isSearching)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit { results.first.map(choose) }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .glassEffect(.regular, in: .capsule)
+            Button("Close", systemImage: "xmark", action: close)
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .frame(width: 40, height: 40)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(10)
     }
 
     // MARK: Rows
@@ -163,7 +197,7 @@ struct CommandPalette: View {
     private func choose(_ result: Result) {
         switch result {
         case let .block(block):
-            dismiss()
+            close()
             showBlock(block.id)
         case let .command(command):
             remember(command)
@@ -171,7 +205,7 @@ struct CommandPalette: View {
                 path.append(page)
             } else {
                 chose(command)
-                dismiss()
+                close()
             }
         }
     }

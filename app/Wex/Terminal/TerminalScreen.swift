@@ -159,16 +159,33 @@ struct TerminalScreen: View {
                 )
             }
         }
-        .sheet(isPresented: $showsPalette, onDismiss: runPendingCommand) {
-            CommandPalette(
-                blocks: server.blocks, current: blockID, commands: commands, context: context(of:),
-                listening: block.ports, portCommand: { portCommand($0, host: $1) }
-            ) { id in
-                show(id, keepingKeyboard: session?.hasKeyboard?() ?? false)
-            } chose: { command in
-                pendingCommand = command
+        .overlay(alignment: .top) {
+            if showsPalette {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.3)
+                        .ignoresSafeArea()
+                        .onTapGesture(perform: closePalette)
+                        .transition(.opacity)
+                    CommandPalette(
+                        blocks: server.blocks, current: blockID, commands: commands, context: context(of:),
+                        listening: block.ports, portCommand: { portCommand($0, host: $1) }
+                    ) { id in
+                        show(id, keepingKeyboard: session?.hasKeyboard?() ?? false)
+                    } chose: { command in
+                        pendingCommand = command
+                    } close: {
+                        closePalette()
+                    }
+                    .frame(maxHeight: 460)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 26))
+                    .clipShape(.rect(cornerRadius: 26))
+                    .padding(.horizontal, 10)
+                    .padding(.top, 4)
+                    .transition(.moving(.move(edge: .top).combined(with: .opacity)))
+                }
             }
         }
+        .animation(Motion.moving(Motion.screen), value: showsPalette)
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .sheet(isPresented: $showsConnectionInfo) { ConnectionInfoView(session: server) }
         .sheet(isPresented: $showsOverview) {
@@ -513,6 +530,12 @@ struct TerminalScreen: View {
         } catch {
             actionError = error.localizedDescription
         }
+    }
+
+    /// Takes the palette card away, then runs the command chosen in it.
+    private func closePalette() {
+        showsPalette = false
+        runPendingCommand()
     }
 
     private func runPendingCommand() {
