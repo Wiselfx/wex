@@ -2,6 +2,7 @@
 struct PaletteCommand: Identifiable {
     enum Page: Hashable {
         case themes
+        case forwardPort
     }
 
     /// Stable, for the recent list.

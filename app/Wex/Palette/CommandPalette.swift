@@ -11,6 +11,12 @@ struct CommandPalette: View {
     let blocks: [BlockInfo]
     let current: BlockID
     let commands: [PaletteCommand]
+    /// Where a terminal is: its session and window, shown under its name and searched.
+    var context: (BlockID) -> String? = { _ in nil }
+    /// Ports the current terminal listens on, offered by Forward Port.
+    var listening: [UInt16] = []
+    /// The command that opens a port, run once the palette has gone.
+    var portCommand: ((UInt16) -> PaletteCommand)?
     let showBlock: (BlockID) -> Void
     let chose: (PaletteCommand) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -56,6 +62,12 @@ struct CommandPalette: View {
             .navigationDestination(for: PaletteCommand.Page.self) { page in
                 switch page {
                 case .themes: ThemePalettePage()
+                case .forwardPort:
+                    ForwardPortPage(suggested: listening) { port in
+                        guard let command = portCommand?(port) else { return }
+                        chose(command)
+                        dismiss()
+                    }
                 }
             }
         }
@@ -71,8 +83,16 @@ struct CommandPalette: View {
         } label: {
             HStack(spacing: 12) {
                 ProgramIcon(block: block, size: 20)
-                Text(block.displayName.isEmpty ? String(localized: "Terminal") : block.displayName)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(block.displayName.isEmpty ? String(localized: "Terminal") : block.displayName)
+                        .lineLimit(1)
+                    if let context = context(block.id) {
+                        Text(context)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
                 Spacer()
                 ActivityBadge(activity: block.activity)
                 if block.id == current {
@@ -127,7 +147,7 @@ struct CommandPalette: View {
 
     private var results: [Result] {
         let blockResults: [(Int, Result)] = blocks.compactMap { block in
-            FuzzyMatch.score(query, in: [block.displayName, block.process, block.pwd, block.activity.message])
+            FuzzyMatch.score(query, in: [block.displayName, block.process, block.pwd, block.activity.message, context(block.id) ?? ""])
                 .map { ($0, .block(block)) }
         }
         let commandResults: [(Int, Result)] = commands.compactMap { command in

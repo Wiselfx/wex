@@ -25,6 +25,7 @@ struct TerminalScreen: View {
     @State private var pendingCommand: PaletteCommand?
     @State private var showsSettings = false
     @State private var showsOverview = false
+    @State private var showsConnectionInfo = false
     @State private var history = PaneHistory()
     @State private var isRenaming = false
     @State private var newName = ""
@@ -127,13 +128,17 @@ struct TerminalScreen: View {
             Button("Close Terminal", systemImage: "xmark", role: .destructive) { Task { await close() } }
         }
         .sheet(isPresented: $showsPalette, onDismiss: runPendingCommand) {
-            CommandPalette(blocks: server.blocks, current: blockID, commands: commands) { id in
+            CommandPalette(
+                blocks: server.blocks, current: blockID, commands: commands, context: context(of:),
+                listening: block.ports, portCommand: portCommand
+            ) { id in
                 show(id, keepingKeyboard: session?.hasKeyboard?() ?? false)
             } chose: { command in
                 pendingCommand = command
             }
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
+        .sheet(isPresented: $showsConnectionInfo) { ConnectionInfoView(session: server) }
         .sheet(isPresented: $showsOverview) {
             WindowOverview(sessions: server.sessions, blocks: server.blocks, current: blockID) { id in
                 show(id, keepingKeyboard: false)
@@ -283,10 +288,12 @@ struct TerminalScreen: View {
             },
         ]
         for port in block.ports {
-            list.append(PaletteCommand(id: "port.\(port)", title: String(localized: "Open Port \(String(port))"), symbol: "globe", keywords: ["localhost", "browser", "forward", "server", "web"]) {
-                session?.onOpenPort?(port)
-            })
+            list.append(portCommand(port))
         }
+        list.append(PaletteCommand(id: "port.forward", title: String(localized: "Forward Port…"), symbol: "arrow.left.arrow.right", keywords: ["localhost", "browser", "server", "web", "tunnel"], page: .forwardPort))
+        list.append(PaletteCommand(id: "connection.info", title: String(localized: "Connection Info"), symbol: "antenna.radiowaves.left.and.right", keywords: ["latency", "ping", "round trip", "network", "diagnostics", "server"]) {
+            showsConnectionInfo = true
+        })
         if server.canUndoClose {
             list.insert(
                 PaletteCommand(id: "terminal.reopen", title: String(localized: "Reopen Closed Terminal"), symbol: "arrow.uturn.backward", shortcut: "⌘⇧T", keywords: ["undo", "restore", "closed"]) {
@@ -625,6 +632,20 @@ struct TerminalScreen: View {
         } catch {
             actionError = error.localizedDescription
         }
+    }
+
+    private func portCommand(_ port: UInt16) -> PaletteCommand {
+        let session = session
+        return PaletteCommand(id: "port.\(port)", title: String(localized: "Open Port \(String(port))"), symbol: "globe", keywords: ["localhost", "browser", "forward", "server", "web"]) {
+            session?.onOpenPort?(port)
+        }
+    }
+
+    /// "Session › Window" for a block in a window, for palette rows.
+    private func context(of id: BlockID) -> String? {
+        guard let place = server.place(of: id) else { return nil }
+        let window = place.window.label.isEmpty ? nil : place.window.label
+        return [place.session.label, window].compactMap { $0 }.joined(separator: " › ")
     }
 
     private func name(of id: BlockID) -> String {
