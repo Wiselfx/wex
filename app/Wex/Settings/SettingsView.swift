@@ -175,6 +175,13 @@ struct SettingsView: View {
             Stepper(value: $settings.fontSize, in: Double(TerminalFont.sizes.lowerBound)...Double(TerminalFont.sizes.upperBound), step: 1) {
                 LabeledContent("Size", value: settings.fontSize, format: .number)
             }
+            if settings.fontSize != Double(TerminalUIView.defaultFontSize) {
+                Button("Reset Font Size") {
+                    withAnimation(Motion.moving(Motion.state)) {
+                        settings.fontSize = Double(TerminalUIView.defaultFontSize)
+                    }
+                }
+            }
             FontSample(font: settings.font)
         } header: {
             Text("Font")
