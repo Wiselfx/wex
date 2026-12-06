@@ -99,6 +99,7 @@ final class TerminalUIView: UIView {
     private var lastGrid: TerminalSize?
     private let scrollSurface = ScrollSurface()
     private var smoothScroll = SmoothScroll()
+    private var isFastFrames = false
     private var placement = SmoothScroll.Placement(top: 0, shift: 0, edge: nil)
     /// The viewport top this view last set; any other value means something else moved it.
     private var requestedTop: Int?
@@ -216,7 +217,8 @@ final class TerminalUIView: UIView {
         guard window != nil else { return }
         metalLayer?.contentsScale = traitCollection.displayScale
         let link = CADisplayLink(target: self, selector: #selector(tick))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+        link.preferredFrameRateRange = Self.restingRate
+        isFastFrames = false
         link.add(to: .main, forMode: .common)
         displayLink = link
         if takesFocusOnAppear { becomeFirstResponder() }
@@ -290,7 +292,16 @@ final class TerminalUIView: UIView {
     /// The grid size last reported, if laid out.
     var grid: TerminalSize? { lastGrid }
 
+    /// Frame pacing: full rate while history moves under a finger or fling, so the text
+    /// keeps up with it; the system may lower it at rest.
+    private static let restingRate = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+    private static let movingRate = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+
     @objc private func tick() {
+        if scrollSurface.isMoving != isFastFrames {
+            isFastFrames = scrollSurface.isMoving
+            displayLink?.preferredFrameRateRange = isFastFrames ? Self.movingRate : Self.restingRate
+        }
         guard let mirror else { return }
         let restoring = (try? mirror.restoreHistory(maxSteps: 2)) ?? false
         guard let terminal = mirror.terminal else { return }
@@ -521,6 +532,10 @@ final class TerminalUIView: UIView {
         if let renumbered { scrollSurface.shift(rows: renumbered, cellHeight: font.cellHeight) }
         let position = scrollSurface.position(cellHeight: font.cellHeight)
         placement = smoothScroll.place(position: preferences.smoothScrolling ? position : position.rounded(), count: count, maxTop: maxTop)
+        if placement.edge == nil, placement.shift != 0, !holdPolicy.isHolding {
+            fetchEdge(for: placement, count: count, maxTop: maxTop, terminal: terminal)
+            placement = smoothScroll.place(position: preferences.smoothScrolling ? position : position.rounded(), count: count, maxTop: maxTop)
+        }
         if placement.top >= maxTop {
             // The bottom is "follow live output", not a pinned row.
             if !bar.isAtBottom { terminal.scrollViewport(.bottom) }
@@ -530,6 +545,22 @@ final class TerminalUIView: UIView {
         requestedTop = placement.top
         reportScrolledBack(maxTop - placement.top > Self.scrolledBackRows)
         return placement != previous
+    }
+
+    /// The row a shifted placement uncovers was never in view (a jump, a fast fling): reads
+    /// it from the terminal by moving the viewport one row toward it, so the strip shows
+    /// text instead of background. The caller moves the viewport back; that move redraws.
+    private func fetchEdge(for placement: SmoothScroll.Placement, count: Int, maxTop: Int, terminal: Terminal) {
+        guard let renderState else { return }
+        let top = placement.shift > 0 ? placement.top + 1 : placement.top - 1
+        guard (0 ... maxTop).contains(top), top != placement.top else { return }
+        terminal.scrollViewport(.row(UInt64(top)))
+        if (try? renderState.update(from: terminal)) != nil {
+            smoothScroll.store(renderState.rows(onlyDirty: false), top: top)
+        }
+        // Back where the frame expects it (the bottom follows live output); the next capture
+        // sees the move and reads in full.
+        terminal.scrollViewport(placement.top >= maxTop ? .bottom : .row(UInt64(placement.top)))
     }
 
     /// Rows above live output beyond which the view counts as scrolled back.

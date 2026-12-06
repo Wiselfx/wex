@@ -1,8 +1,9 @@
 import UIKit
 
 /// Scroll physics for the terminal: a transparent, empty `UIScrollView` over it, for the
-/// system's tracking, deceleration, bounce and indicator. The terminal view reads it once
-/// per frame.
+/// system's tracking, deceleration and indicator. No bounce: a fling stops at the ends of
+/// history, and the live bottom never rubber-bands under arriving output. The terminal view
+/// reads it once per frame.
 ///
 /// - History mode: content height maps history rows to points; the offset is the viewport
 ///   position (``position(cellHeight:)``).
@@ -28,7 +29,7 @@ final class ScrollSurface: UIScrollView, UIScrollViewDelegate {
         super.init(frame: frame)
         backgroundColor = .clear
         delegate = self
-        alwaysBounceVertical = true
+        bounces = false
         showsHorizontalScrollIndicator = false
         scrollsToTop = false
         contentInsetAdjustmentBehavior = .never
