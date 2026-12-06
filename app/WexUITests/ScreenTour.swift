@@ -17,18 +17,18 @@ final class ScreenTour: XCTestCase {
         app.launch()
         shot("01-servers")
 
-        tap(app.buttons["Tour"].firstMatch, or: app.staticTexts["Tour"].firstMatch)
+        // Every server's sessions are on the home list; the host menu holds New Session.
         sleep(2)
         shot("02-server")
 
-        tap(app.buttons["More"].firstMatch)
+        tap(app.buttons["More actions for Tour"].firstMatch)
         shot("03-server-menu")
         tap(app.buttons["New Session"].firstMatch)
         sleep(2)
         shot("04-after-new-session")
 
         if !terminal.exists {
-            tap(app.cells.element(boundBy: 1))
+            tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session-tab-'")).firstMatch)
             sleep(2)
         }
         shot("05-terminal")
@@ -59,8 +59,6 @@ final class ScreenTour: XCTestCase {
         sleep(1)
         shot("11-scrolled")
 
-        tap(app.buttons["BackButton"].firstMatch)
-        sleep(1)
         tap(app.buttons["BackButton"].firstMatch)
         sleep(1)
         tap(app.buttons["Settings"].firstMatch)

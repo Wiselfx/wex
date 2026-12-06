@@ -34,7 +34,8 @@ The iOS app (`app/Wex/`) holds UI only, one folder per screen:
 | Folder | Contents |
 |---|---|
 | `Hosts` | Saved servers. Per host: direct, or via the in-app tailnet node. |
-| `Server` | One server's control connection and its block list. |
+| `Home` | The home list: every saved server on one scroll surface, per server its sessions as cards of tab rows. Row geometry is in WexKit (`HomeListMetrics`, `RowStagger`). |
+| `Server` | One server's control connection, its blocks and sessions, and the rows of the activity view. |
 | `Tailnet` | In-app TailscaleKit node: start, login state, proxied URLSession. |
 | `Terminal` | An open block. `Rendering/`: all drawing code. `Scrolling/`: scroll physics. `Input/`: hardware keys, key bar, UITextInput (input methods, dictation), touch selection, Copy and Paste. |
 

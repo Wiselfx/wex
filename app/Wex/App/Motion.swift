@@ -61,8 +61,14 @@ enum Motion {
     static let noticeReturn = Animation.spring(duration: 0.25, bounce: 0)
     /// A swiped row settling open or shut after the finger lifts: critically damped.
     static let swipeSettle = Animation.spring(duration: 0.3, bounce: 0)
-    /// A row leaving the list: slides off and fades, gathering speed.
-    static let rowExit = Animation.easeIn(duration: 0.3)
+    /// A row leaving the list: slides off and fades, gathering speed (ease-in, quadratic).
+    static let rowExit = Animation.timingCurve(0.55, 0.085, 0.68, 0.53, duration: 0.3)
+    /// A row entering the list: fades in, slowing, after a short lead. Opacity only.
+    static let rowEnter = Animation.easeOut(duration: 0.22).delay(0.12)
+    /// A fold chevron turning: a soft spring, a small bounce.
+    static let disclosure = Animation.spring(response: 0.5, dampingFraction: 0.85)
+    /// The working indicator of a row appearing or leaving. Opacity only.
+    static let working = Animation.easeInOut(duration: 0.18)
     /// A group of rows folding open or shut, its chevron turning with it.
     static let fold = Animation.easeInOut(duration: 0.28)
     /// The list swapping between the terminals and the activity view: a soft spring, a small bounce.

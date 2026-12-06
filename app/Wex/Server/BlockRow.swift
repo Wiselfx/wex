@@ -56,7 +56,7 @@ struct BlockRow: View {
                         .foregroundStyle(.secondary)
                 }
                 HStack {
-                    Text(directory)
+                    Text(block.shortDirectory)
                         .lineLimit(1)
                         .truncationMode(.head)
                     Spacer()
@@ -90,16 +90,5 @@ struct BlockRow: View {
     private var title: String {
         let name = block.displayName(preferringGenerated: settings.prefersGeneratedTitles)
         return name.isEmpty ? String(localized: "Shell") : name
-    }
-
-    /// The working directory with the home directory shortened to `~`.
-    private var directory: String {
-        let pwd = block.pwd
-        for prefix in ["/home/", "/Users/"] where pwd.hasPrefix(prefix) {
-            let rest = pwd.dropFirst(prefix.count)
-            if let slash = rest.firstIndex(of: "/") { return "~" + rest[slash...] }
-            return "~"
-        }
-        return pwd.isEmpty ? block.command.joined(separator: " ") : pwd
     }
 }

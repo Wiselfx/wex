@@ -27,7 +27,7 @@ struct WexApp: App {
 
     var body: some Scene {
         WindowGroup {
-            shared(HostListView(incoming: $incoming))
+            shared(HomeListView(incoming: $incoming))
                 .onOpenURL { url in incoming = HostLink(url) }
                 .onChange(of: hosts.hosts, initial: true) { hub.sync(hosts.hosts, tailnet: tailnet) }
                 .task(id: hosts.hosts.isEmpty) {
