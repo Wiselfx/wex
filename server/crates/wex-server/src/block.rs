@@ -28,7 +28,7 @@ use std::{
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::mpsc as tokio_mpsc;
 use wex_protocol::{
-    control::{BlockInfo, BlockState, EventKind},
+    control::{Activity, BlockInfo, BlockState, EventKind},
     data::ServerFrame,
     ids::BlockId,
 };
@@ -595,7 +595,7 @@ impl Actor {
             info.state = BlockState::Exited;
             info.exit_code = Some(code);
             info.process.clear();
-            info.activity = self.engine.activity();
+            info.activity = stamped(self.engine.activity(), &info.activity);
         }
         self.broadcast(&ServerFrame::Exited { code });
         self.events.emit(EventKind::BlockExited {
@@ -613,7 +613,7 @@ impl Actor {
         }
         info.cols = self.engine.cols();
         info.rows = self.engine.rows();
-        info.activity = self.engine.activity();
+        info.activity = stamped(self.engine.activity(), &info.activity);
     }
 
     /// Looks up the foreground process at most every [`PROCESS_POLL`] (at once after input)
@@ -690,6 +690,17 @@ fn last_lines(text: &str, lines: Option<u32>) -> String {
     out
 }
 
+/// `new` with the time its state began: now when the state differs from `old`'s, else
+/// `old`'s time.
+fn stamped(mut new: Activity, old: &Activity) -> Activity {
+    new.since = match new.state {
+        None => None,
+        state if state == old.state => old.since,
+        _ => Some(unix_ms()),
+    };
+    new
+}
+
 #[cfg(test)]
 mod tests {
     use super::last_lines;
@@ -703,5 +714,20 @@ mod tests {
         assert_eq!(last_lines(text, Some(9)), "a\nb\nc\n");
         assert_eq!(last_lines(text, Some(0)), "");
         assert_eq!(last_lines("", Some(3)), "");
+    }
+
+    #[test]
+    fn activity_keeps_its_start_while_the_state_holds() {
+        use super::stamped;
+        use wex_protocol::control::Activity;
+        let working = |since| Activity {
+            state: Some(wex_protocol::control::ActivityState::Working),
+            since,
+            ..Activity::default()
+        };
+        let first = stamped(working(None), &Activity::default());
+        assert!(first.since.is_some());
+        assert_eq!(stamped(working(None), &first).since, first.since);
+        assert_eq!(stamped(Activity::default(), &first).since, None);
     }
 }

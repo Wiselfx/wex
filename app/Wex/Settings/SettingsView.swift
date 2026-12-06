@@ -4,7 +4,6 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(TerminalSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(ActivityNotifier.enabledKey) private var notifies = true
 
     var body: some View {
         @Bindable var settings = settings
@@ -102,11 +101,13 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Activity Notifications", isOn: $notifies)
-                } header: {
-                    Text("Notifications")
+                    NavigationLink {
+                        ActivitySettingsView()
+                    } label: {
+                        Label("Activity and Notifications", systemImage: "bell")
+                    }
                 } footer: {
-                    Text("Notifies when a program in a terminal that is not on screen waits for input, finishes or fails, and when a program sends a notification.")
+                    Text("What a program in a terminal reports: waiting for input, failed, done, working. Each can show in lists, notify, count in the app icon badge and play a sound.")
                 }
 
                 Section("About") {

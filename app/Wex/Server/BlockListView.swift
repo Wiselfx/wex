@@ -11,6 +11,8 @@ struct BlockListView: View {
     @State private var actionError = ""
     @State private var isShowingError = false
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isShowingActivity = false
+    private let ledger = ActivityLedger.shared
     @State private var renaming: BlockInfo?
     @State private var newName = ""
     @State private var isRenaming = false
@@ -106,8 +108,21 @@ struct BlockListView: View {
                     .disabled(!isConnected)
                 }
             }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    isShowingActivity = true
+                } label: {
+                    Label("Activity", systemImage: "bell")
+                }
+                .badge(attentionCount)
+                .accessibilityValue(attentionCount > 0 ? Text("\(attentionCount) need attention") : Text(""))
+            }
             ToolbarItem(placement: .secondaryAction) {
                 Toggle("Sort by Activity", systemImage: "arrow.up.arrow.down", isOn: $sortByActivity)
+            }
+            ToolbarItem(placement: .secondaryAction) {
+                Button("Mark All as Read", systemImage: "checkmark.circle") { session.markAllSeen() }
+                    .disabled(attentionCount == 0)
             }
         }
         .alert("Rename Terminal", isPresented: $isRenaming) {
@@ -123,7 +138,13 @@ struct BlockListView: View {
         ) { item in
             Button("Close Session", role: .destructive) { Task { await destroy(item) } }
         } message: { item in
-            Text("Its \(item.windows.flatMap(\.layout.blocks).count) terminals end. This cannot be undone.")
+            let ids = item.windows.flatMap(\.layout.blocks)
+            let busy = session.blocks.filter { ids.contains($0.id) && ($0.activity.state == .working || $0.activity.state == .blocked) }
+            if busy.isEmpty {
+                Text("Its \(ids.count) terminals end. This cannot be undone.")
+            } else {
+                Text("Its \(ids.count) terminals end, \(busy.count) of them with a program working or waiting: \(busy.map(\.displayName).joined(separator: ", ")). This cannot be undone.")
+            }
         }
         .alert("Rename Session", isPresented: $isRenamingSession) {
             TextField("Label", text: $newSessionLabel)
@@ -152,6 +173,11 @@ struct BlockListView: View {
         .task {
             await ActivityNotifier.shared.requestAuthorization()
         }
+        .sheet(isPresented: $isShowingActivity) {
+            ActivityListView(blocks: session.blocks) { block in
+                session.requestFocus(block.id)
+            }
+        }
     }
 
     private func rows(_ blocks: [BlockInfo]) -> some View {
@@ -159,7 +185,7 @@ struct BlockListView: View {
             Button {
                 openBlock = block
             } label: {
-                BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys))
+                BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys), needsAttention: ledger.needsAttention(block))
             }
             .foregroundStyle(.primary)
             .swipeActions {
@@ -169,6 +195,11 @@ struct BlockListView: View {
             }
             .contextMenu {
                 Button("Rename", systemImage: "pencil") { startRename(block) }
+                if ledger.needsAttention(block) {
+                    Button("Mark as Read", systemImage: "circle") { session.markSeen(block.id) }
+                } else {
+                    Button("Mark as Unread", systemImage: "circle.fill") { session.markUnread(block.id) }
+                }
                 if session.place(of: block.id) != nil {
                     Button("Detach from Window", systemImage: "rectangle.portrait.and.arrow.right") {
                         Task { await detach(block) }
@@ -183,6 +214,7 @@ struct BlockListView: View {
     private func windowHeader(_ item: SessionView, _ window: WindowView) -> some View {
         HStack {
             Text(item.windows.count > 1 ? "\(item.label) · \(window.label)" : item.label)
+            ActivityDot(state: listedState(window.layout.blocks))
             Spacer()
             Menu("Session Actions", systemImage: "ellipsis") {
                 Button("New Window", systemImage: "macwindow.badge.plus") {
@@ -219,6 +251,17 @@ struct BlockListView: View {
         case .working: 2
         case .idle, nil: block.state == .exited ? 0 : 1
         }
+    }
+
+    private var attentionCount: Int {
+        session.blocks.count { ledger.needsAttention($0) }
+    }
+
+    /// The most urgent status among `ids` whose kind shows in lists.
+    private func listedState(_ ids: [BlockID]) -> Activity.State? {
+        session.blocks
+            .filter { ids.contains($0.id) && ($0.activity.state.flatMap { AlertKind($0) }?.showsInList ?? false) }
+            .mostUrgentState
     }
 
     private var isClosingSession: Binding<Bool> {
@@ -289,6 +332,10 @@ struct BlockListView: View {
     private func openRequestedTerminal() {
         guard isConnected, let request = IntentRouter.shared.pending, request.host == host.id else { return }
         IntentRouter.shared.pending = nil
+        if let block = request.block {
+            session.requestFocus(block)
+            return
+        }
         Task {
             do {
                 let block = try await session.createBlock(cwd: request.folder)

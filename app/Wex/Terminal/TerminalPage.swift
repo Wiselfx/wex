@@ -130,6 +130,7 @@ struct TerminalPage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 session.resume()
+                if isActive { server.markSeen(block.id) }
                 if isActive, settings.keepsKeyboardOpen, session.wantsKeyboard, session.hasKeyboard?() == false {
                     session.showKeyboard?()
                 }

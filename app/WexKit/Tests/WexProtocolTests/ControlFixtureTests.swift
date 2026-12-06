@@ -86,7 +86,7 @@ struct ControlFixtureTests {
         #expect(info.cols == 120 && info.rows == 40)
         #expect(info.name == "notes" && info.displayName == "notes")
         #expect(info.process == "vim")
-        #expect(info.activity == Activity(state: .blocked, need: .permission, app: "claude-code", message: "Approve edit?", progress: 40))
+        #expect(info.activity == Activity(state: .blocked, need: .permission, app: "claude-code", message: "Approve edit?", progress: 40, since: 1_764_936_100_000))
         #expect(info.ports == [5173, 8080])
 
         guard case .response(_, .success(let attachRaw)) = try ServerMessage.parse(try Fixtures.data("control/response-attach.json")) else {

@@ -67,7 +67,7 @@ struct TerminalScreen: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if let place, place.session.windows.count > 1 || canvas == nil && place.window.layout.blocks.count > 1 {
                 WindowStrip(
-                    session: place.session, window: place.window, current: blockID, showsMinimap: canvas == nil
+                    session: place.session, window: place.window, current: blockID, showsMinimap: canvas == nil, blocks: server.blocks
                 ) { window in
                     show(window.focusedBlock, keepingKeyboard: hasKeyboard)
                 } newWindow: {

@@ -54,6 +54,7 @@ fn info() -> BlockInfo {
             progress: Some(40),
             busy: false,
             failed: false,
+            since: Some(1_764_936_100_000),
         },
         ports: vec![5173, 8080],
         cols: 120,

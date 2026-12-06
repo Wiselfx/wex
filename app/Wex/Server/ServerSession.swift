@@ -12,14 +12,19 @@ final class ServerSession {
     /// Set at connect time; tailnet hosts get a session routed through the in-app node.
     private(set) var endpoint: ServerEndpoint
     private(set) var state: ConnectionState = .connecting
-    private(set) var blocks: [BlockInfo] = []
+    private(set) var blocks: [BlockInfo] = [] {
+        didSet { ActivityNotifier.shared.updateBadge(blocks) }
+    }
     /// Sessions in the server's order, each with its windows and layouts. Empty for a
     /// server without sessions.
     private(set) var sessions: [SessionView] = []
     /// The server answers `session.*`.
     private(set) var supportsSessions = false
-    /// The block whose terminal is on screen; it gets no notifications.
-    var shownBlock: BlockID?
+    /// The block whose terminal is on screen; it gets no notifications, and its reports
+    /// are seen.
+    var shownBlock: BlockID? {
+        didSet { if let shownBlock { markSeen(shownBlock) } }
+    }
     /// The latest `block.focus`: the block to show.
     private(set) var focusRequest: FocusRequest?
     /// Server ports served on this device's loopback: server port to local port.
@@ -328,12 +333,13 @@ final class ServerSession {
             }
             let old = blocks.first { $0.id == id }
             upsert(info)
-            ActivityNotifier.shared.activityChanged(from: old?.activity, to: info, server: host.name, shown: isShown(id))
+            ActivityNotifier.shared.activityChanged(from: old?.activity, to: info, host: host, shown: isShown(id))
+            if isShown(id) { markSeen(id) }
         case let .blockClosed(id):
             blocks.removeAll { $0.id == id }
         case let .blockNotification(id, title, body):
             guard let block = blocks.first(where: { $0.id == id }) else { return }
-            ActivityNotifier.shared.programNotification(block: block, server: host.name, title: title, body: body, shown: isShown(id))
+            ActivityNotifier.shared.programNotification(block: block, host: host, title: title, body: body, shown: isShown(id))
         case let .blockFocus(id):
             guard blocks.contains(where: { $0.id == id }) else { return }
             focusRequest = FocusRequest(block: id)
@@ -347,6 +353,31 @@ final class ServerSession {
         case .blockBell, .unknown:
             break
         }
+    }
+
+    /// The block's current report is seen; the badge follows.
+    func markSeen(_ id: BlockID) {
+        guard let block = blocks.first(where: { $0.id == id }) else { return }
+        ActivityLedger.shared.markSeen(block)
+        ActivityNotifier.shared.updateBadge(blocks)
+    }
+
+    /// The block needs attention until it is shown again.
+    func markUnread(_ id: BlockID) {
+        guard let block = blocks.first(where: { $0.id == id }) else { return }
+        ActivityLedger.shared.markUnread(block)
+        ActivityNotifier.shared.updateBadge(blocks)
+    }
+
+    /// Every block's report is seen.
+    func markAllSeen() {
+        ActivityLedger.shared.markAllSeen(blocks)
+        ActivityNotifier.shared.updateBadge(blocks)
+    }
+
+    /// Shows `block`: the open terminal screen switches to it, else the block list opens it.
+    func requestFocus(_ block: BlockID) {
+        focusRequest = FocusRequest(block: block)
     }
 
     /// On screen: the app is in front and showing this block.

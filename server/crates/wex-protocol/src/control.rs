@@ -316,6 +316,9 @@ pub struct Activity {
     /// The last progress report was an error (OSC 9;4;2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
+    /// When `state` last changed, Unix milliseconds (server clock).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
 }
 
 impl Activity {

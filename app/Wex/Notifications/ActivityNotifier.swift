@@ -4,6 +4,8 @@ import WexProtocol
 
 /// Posts a local notification when a block's program starts waiting for the user, finishes
 /// or fails, and when a program asks for one (OSC 9, OSC 777). Not for the block on screen.
+/// Each ``AlertKind`` has its own switches. Tapping a notification opens its block. The app
+/// icon badge counts blocks needing attention (``ActivityLedger``).
 ///
 /// Each notification names the server and block it came from, so a program can't pass its
 /// text off as another's. At most one per block every few seconds.
@@ -14,6 +16,7 @@ final class ActivityNotifier {
     private static let interval: TimeInterval = 4
     var isEnabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
     static let enabledKey = "notifications.enabled"
+    private var badgeCount = -1
 
     /// Asks once for permission to notify.
     func requestAuthorization() async {
@@ -21,9 +24,10 @@ final class ActivityNotifier {
     }
 
     /// A block's info changed from `old` to `new`.
-    func activityChanged(from old: Activity?, to new: BlockInfo, server: String, shown: Bool) {
+    func activityChanged(from old: Activity?, to new: BlockInfo, host: SavedHost, shown: Bool) {
         guard !shown, new.activity.state != old?.state, let state = new.activity.state else { return }
         let text: String
+        let kind: AlertKind
         switch state {
         case .blocked:
             switch new.activity.need {
@@ -32,35 +36,53 @@ final class ActivityNotifier {
             case .auth: text = String(localized: "Waiting for a password")
             case nil: text = String(localized: "Waiting for input")
             }
-        case .done: text = String(localized: "Done")
-        case .error: text = String(localized: "Failed")
+            kind = .waiting
+        case .done:
+            text = String(localized: "Done")
+            kind = .done
+        case .error:
+            text = String(localized: "Failed")
+            kind = .failed
         case .idle, .working: return
         }
         let body = new.activity.message.isEmpty ? text : "\(text): \(new.activity.message)"
-        post(block: new, server: server, body: body, sound: state != .done)
+        post(block: new, host: host, body: body, kind: kind)
     }
 
     /// The program asked for a notification.
-    func programNotification(block: BlockInfo, server: String, title: String, body: String, shown: Bool) {
+    func programNotification(block: BlockInfo, host: SavedHost, title: String, body: String, shown: Bool) {
         guard !shown else { return }
         let text = [title, body].filter { !$0.isEmpty }.joined(separator: ": ")
         guard !text.isEmpty else { return }
-        post(block: block, server: server, body: text, sound: true)
+        post(block: block, host: host, body: text, kind: .message)
     }
 
-    private func post(block: BlockInfo, server: String, body: String, sound: Bool) {
-        guard isEnabled else { return }
+    /// Sets the app icon badge to the number of blocks needing attention whose status
+    /// counts toward it.
+    func updateBadge(_ blocks: [BlockInfo]) {
+        let ledger = ActivityLedger.shared
+        let count = blocks.count { block in
+            guard ledger.needsAttention(block) else { return false }
+            return block.activity.state.flatMap { AlertKind($0) }?.badges ?? true
+        }
+        guard count != badgeCount else { return }
+        badgeCount = count
+        UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
+    }
+
+    private func post(block: BlockInfo, host: SavedHost, body: String, kind: AlertKind) {
+        guard isEnabled, kind.notifies else { return }
         let now = Date()
         if let last = lastPosted[block.id], now.timeIntervalSince(last) < Self.interval { return }
         lastPosted[block.id] = now
         let content = UNMutableNotificationContent()
         let name = block.displayName.isEmpty ? String(localized: "Terminal") : block.displayName
         content.title = name
-        content.subtitle = server
+        content.subtitle = host.name
         content.body = body
         content.threadIdentifier = block.id.description
-        content.userInfo = ["block": block.id.description]
-        if sound { content.sound = .default }
+        content.userInfo = ["block": block.id.description, "host": host.id.uuidString]
+        if kind.playsSound { content.sound = .default }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }

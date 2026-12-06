@@ -8,6 +8,8 @@ struct WindowStrip: View {
     let window: WindowView
     let current: BlockID
     var showsMinimap = true
+    /// The server's blocks, for each window's activity dot.
+    var blocks: [BlockInfo] = []
     let selectWindow: (WindowView) -> Void
     let newWindow: () -> Void
     let renameWindow: (WindowView) -> Void
@@ -52,6 +54,14 @@ struct WindowStrip: View {
 
     private var paneCount: Int { window.layout.blocks.count }
 
+    /// The most urgent listed status among the window's panes.
+    private func state(of item: WindowView) -> Activity.State? {
+        let ids = item.layout.blocks
+        return blocks
+            .filter { ids.contains($0.id) && ($0.activity.state.flatMap { AlertKind($0) }?.showsInList ?? false) }
+            .mostUrgentState
+    }
+
     private var paneValue: String {
         let index = (window.layout.blocks.firstIndex(of: current) ?? 0) + 1
         return String(localized: "Pane \(index) of \(paneCount)")
@@ -64,6 +74,9 @@ struct WindowStrip: View {
             selectWindow(item)
         } label: {
             HStack(spacing: 5) {
+                if item.id != window.id {
+                    ActivityDot(state: state(of: item))
+                }
                 Text(item.label)
                     .lineLimit(1)
                 if panes > 1 {

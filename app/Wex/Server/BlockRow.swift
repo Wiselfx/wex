@@ -5,16 +5,31 @@ import WexProtocol
 struct BlockRow: View {
     let block: BlockInfo
     var forwarded: Set<UInt16> = []
+    var needsAttention = false
+
+    /// The status kind is set to show in lists.
+    private var showsStatus: Bool {
+        block.activity.state.flatMap { AlertKind($0) }?.showsInList ?? true
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             ProgramIcon(block: block)
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
+                HStack(spacing: 6) {
+                    if needsAttention {
+                        Circle()
+                            .fill(.tint)
+                            .frame(width: 8, height: 8)
+                            .accessibilityLabel("Unread")
+                    }
                     Text(title)
                         .lineLimit(1)
+                        .fontWeight(needsAttention ? .semibold : .regular)
                     Spacer(minLength: 4)
-                    ActivityBadge(activity: block.activity)
+                    if showsStatus {
+                        ActivityBadge(activity: block.activity)
+                    }
                 }
                 if !block.activity.message.isEmpty, block.activity.state != .idle {
                     Text(block.activity.message)

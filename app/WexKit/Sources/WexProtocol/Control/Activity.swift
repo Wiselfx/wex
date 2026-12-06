@@ -1,3 +1,5 @@
+import Foundation
+
 /// What a block's program says it is doing: program status (OSC 7501) and progress
 /// (OSC 9;4). `app` and `message` are untrusted program text, already cleaned of control
 /// and formatting characters by the server.
@@ -19,8 +21,10 @@ public struct Activity: Hashable, Sendable, Codable {
     public var progress: UInt8?
     public var busy: Bool
     public var failed: Bool
+    /// When `state` last changed, Unix milliseconds on the server's clock.
+    public var since: UInt64?
 
-    public init(state: State? = nil, need: Need? = nil, app: String = "", message: String = "", progress: UInt8? = nil, busy: Bool = false, failed: Bool = false) {
+    public init(state: State? = nil, need: Need? = nil, app: String = "", message: String = "", progress: UInt8? = nil, busy: Bool = false, failed: Bool = false, since: UInt64? = nil) {
         self.state = state
         self.need = need
         self.app = app
@@ -28,6 +32,7 @@ public struct Activity: Hashable, Sendable, Codable {
         self.progress = progress
         self.busy = busy
         self.failed = failed
+        self.since = since
     }
 
     public init(from decoder: any Decoder) throws {
@@ -40,6 +45,12 @@ public struct Activity: Hashable, Sendable, Codable {
         progress = try c.decodeIfPresent(UInt8.self, forKey: .progress)
         busy = try c.decodeIfPresent(Bool.self, forKey: .busy) ?? false
         failed = try c.decodeIfPresent(Bool.self, forKey: .failed) ?? false
+        since = try c.decodeIfPresent(UInt64.self, forKey: .since)
+    }
+
+    /// When `state` began, if the server said.
+    public var sinceDate: Date? {
+        since.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
     }
 
     public var isEmpty: Bool { self == Activity() }
