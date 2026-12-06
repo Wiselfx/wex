@@ -95,6 +95,9 @@ struct HostListView: View {
                 SettingsView()
             }
         }
+        .onContinueUserActivity(TerminalActivity.type) { activity in
+            IntentRouter.shared.pending = TerminalActivity.request(from: activity, hosts: store.hosts)
+        }
         .onChange(of: IntentRouter.shared.pending, initial: true) { _, request in
             // A shortcut asked for a terminal: show its server; the block list opens it.
             guard let request, let host = store.hosts.first(where: { $0.id == request.host }) else { return }

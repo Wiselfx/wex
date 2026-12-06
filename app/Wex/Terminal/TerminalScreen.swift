@@ -93,6 +93,9 @@ struct TerminalScreen: View {
         }
         .animation(Motion.fading(.snappy), value: server.lastClosed)
         .onChange(of: blockID, initial: true) { history.visit(blockID) }
+        .userActivity(TerminalActivity.type) { activity in
+            TerminalActivity.describe(activity, host: server.host, block: block)
+        }
         .onChange(of: server.focusRequest) { _, request in
             if let request, request.block != blockID {
                 show(request.block, keepingKeyboard: session?.hasKeyboard?() ?? false)
