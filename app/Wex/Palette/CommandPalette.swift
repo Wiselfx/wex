@@ -5,7 +5,8 @@ import WexProtocol
 
 /// Search over the server's terminals and the terminal's commands, as a card at the top of
 /// the screen: a search field and Close, then results. With no query: recent commands,
-/// terminals, all commands. The first result is lit; Return runs it. A chosen command goes
+/// terminals, all commands. One row is lit (the first, until the arrow keys move it);
+/// Return runs it. A chosen command goes
 /// to `chose` as the palette closes; the presenter runs it once the card is gone, so a
 /// command may present UI of its own.
 struct CommandPalette: View {
@@ -24,35 +25,30 @@ struct CommandPalette: View {
     let close: () -> Void
     @State private var query = ""
     @FocusState private var isSearching: Bool
+    /// The lit row, in display order: Return runs it; the arrow keys move it.
+    @State private var selection = 0
     @State private var path: [PaletteCommand.Page] = []
     @AppStorage("palette.recent") private var recentIDs = ""
     private static let recentCount = 4
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if !query.isEmpty, let first = results.first {
-                    // Return runs this one.
-                    switch first {
-                    case let .block(block): row(block).listRowBackground(Color.accentColor.opacity(0.25))
-                    case let .command(command): row(command).listRowBackground(Color.accentColor.opacity(0.25))
+            ScrollViewReader { proxy in
+                List {
+                    if query.isEmpty {
+                        if !recent.isEmpty {
+                            Section("Recent") { rows(recent.map(Result.command), from: 0) }
+                        }
+                        if blocks.count > 1 {
+                            Section("Terminals") { rows(blocks.map(Result.block), from: recent.count) }
+                        }
+                        Section("Commands") { rows(commands.map(Result.command), from: recent.count + terminalRows.count) }
+                    } else {
+                        rows(results, from: 0)
                     }
                 }
-                if query.isEmpty {
-                    if !recent.isEmpty {
-                        Section("Recent") { ForEach(recent) { row($0) } }
-                    }
-                    if blocks.count > 1 {
-                        Section("Terminals") { ForEach(blocks) { row($0) } }
-                    }
-                    Section("Commands") { ForEach(commands) { row($0) } }
-                } else {
-                    ForEach(results.dropFirst()) { result in
-                        switch result {
-                        case let .block(block): row(block)
-                        case let .command(command): row(command)
-                        }
-                    }
+                .onChange(of: selection) { _, row in
+                    withAnimation(Motion.moving(Motion.state)) { proxy.scrollTo(row) }
                 }
             }
             .overlay {
@@ -93,7 +89,10 @@ struct CommandPalette: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
-                    .onSubmit { results.first.map(choose) }
+                    .onSubmit { if shown.indices.contains(selection) { choose(shown[selection]) } }
+                    .onKeyPress(.upArrow) { moveSelection(-1) }
+                    .onKeyPress(.downArrow) { moveSelection(1) }
+                    .onChange(of: query) { selection = 0 }
             }
             .padding(.horizontal, 12)
             .frame(height: 40)
@@ -110,6 +109,35 @@ struct CommandPalette: View {
     }
 
     // MARK: Rows
+
+    /// Rows for `items`, the one at display position `selection` lit.
+    private func rows(_ items: [Result], from start: Int) -> some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+            Group {
+                switch item {
+                case let .block(block): row(block)
+                case let .command(command): row(command)
+                }
+            }
+            .id(start + offset)
+            .listRowBackground(Color.accentColor.opacity(start + offset == selection ? 0.25 : 0))
+        }
+    }
+
+    /// Every row in display order.
+    private var shown: [Result] {
+        query.isEmpty ? recent.map(Result.command) + terminalRows + commands.map(Result.command) : results
+    }
+
+    private var terminalRows: [Result] {
+        blocks.count > 1 ? blocks.map(Result.block) : []
+    }
+
+    private func moveSelection(_ step: Int) -> KeyPress.Result {
+        guard !shown.isEmpty else { return .ignored }
+        selection = min(max(selection + step, 0), shown.count - 1)
+        return .handled
+    }
 
     private func row(_ block: BlockInfo) -> some View {
         Button {

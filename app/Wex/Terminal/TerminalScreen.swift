@@ -184,11 +184,14 @@ struct TerminalScreen: View {
                     } close: {
                         closePalette()
                     }
-                    .frame(maxHeight: 460)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 26))
-                    .clipShape(.rect(cornerRadius: 26))
-                    .padding(.horizontal, 10)
+                    .frame(maxWidth: 580, minHeight: 200, maxHeight: 520)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 30))
+                    .clipShape(.rect(cornerRadius: 30))
+                    .shadow(color: .black.opacity(0.18), radius: 24, y: 12)
+                    .padding(.horizontal, 12)
                     .padding(.top, 4)
+                    // Clear of the keyboard by a margin.
+                    .padding(.bottom, 10)
                     .transition(.moving(.move(edge: .top).combined(with: .opacity)))
                 }
             }
