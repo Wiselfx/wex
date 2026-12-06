@@ -7,6 +7,8 @@ struct BlockRow: View {
     var forwarded: Set<UInt16> = []
     var needsAttention = false
     var isMuted = false
+    /// Panes in the row's window; shown when more than one.
+    var panes = 1
 
     /// The status kind is set to show in lists.
     private var showsStatus: Bool {
@@ -34,6 +36,13 @@ struct BlockRow: View {
                             .accessibilityLabel("Muted")
                     }
                     Spacer(minLength: 4)
+                    if panes > 1 {
+                        Label("\(panes)", systemImage: "rectangle.split.2x1")
+                            .labelStyle(.titleAndIcon)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("\(panes) panes")
+                    }
                     if showsStatus {
                         ActivityBadge(activity: block.activity)
                     }

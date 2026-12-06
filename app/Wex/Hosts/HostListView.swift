@@ -56,14 +56,12 @@ struct HostListView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Tailnet", systemImage: "network") { isShowingTailnet = true }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Add Server", systemImage: "plus") { isAdding = true }
-                }
-                ToolbarItem(placement: .secondaryAction) {
+                ToolbarItem(placement: .bottomBar) {
                     Button("Settings", systemImage: "gear") { isShowingSettings = true }
+                }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Add Server", systemImage: "plus") { isAdding = true }
                 }
             }
             .sheet(isPresented: $isScanningFirst) {

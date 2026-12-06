@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// State of the in-app tailnet node, with login and start/stop.
+/// State of the in-app tailnet node, with login and start/stop. `embedded`: pushed inside
+/// Settings; otherwise a sheet of its own with Done.
 struct TailnetView: View {
+    var embedded = false
     @Environment(Tailnet.self) private var tailnet
     @Environment(\.dismiss) private var dismiss
     @State private var hostname = ""
@@ -9,7 +11,21 @@ struct TailnetView: View {
     @State private var isConfirmingSignOut = false
 
     var body: some View {
-        NavigationStack {
+        if embedded {
+            content
+        } else {
+            NavigationStack {
+                content
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { dismiss() }
+                        }
+                    }
+            }
+        }
+    }
+
+    private var content: some View {
             Form {
                 Section {
                     LabeledContent("State", value: stateText)
@@ -58,12 +74,6 @@ struct TailnetView: View {
             }
             .navigationTitle("Tailnet")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
     }
 
     @ViewBuilder private var actions: some View {
