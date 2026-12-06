@@ -335,8 +335,7 @@ struct BlockListView: View {
 
     /// Opens the terminal a shortcut asked for on this server, once connected.
     private func openRequestedTerminal() {
-        guard isConnected, let request = IntentRouter.shared.pending, request.host == host.id else { return }
-        IntentRouter.shared.pending = nil
+        guard isConnected, let request = IntentRouter.shared.take(for: host.id) else { return }
         if let block = request.block {
             session.requestFocus(block)
             return

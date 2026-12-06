@@ -9,7 +9,19 @@ import Observation
 final class IntentRouter {
     static let shared = IntentRouter()
 
+    /// The latest request; a newer one replaces it. Read through ``take(for:)``.
     var pending: TerminalRequest?
+
+    /// How long a request may wait for its server to connect before it is dropped, so it
+    /// can't open a terminal long after the user moved on.
+    static let lifetime: TimeInterval = 60
+
+    /// The pending request for `host`, removed; nil when there is none or it expired.
+    func take(for host: UUID) -> TerminalRequest? {
+        guard let request = pending, request.host == host else { return nil }
+        pending = nil
+        return Date.now.timeIntervalSince(request.createdAt) < Self.lifetime ? request : nil
+    }
 
     private init() {}
 

@@ -2,7 +2,9 @@ import Ghostty
 import SwiftUI
 
 /// One key for all four arrows: drag from it in a direction to send that arrow, and keep
-/// holding to repeat. Changing direction mid-drag switches arrows without lifting.
+/// holding to repeat. Changing direction mid-drag switches arrows without lifting. Repeat
+/// ends with the touch however it ends: lifted, cancelled by the system, or the app leaving
+/// the front.
 struct ArrowJoystick: View {
     var haptics = true
     var timing = JoystickTiming()
@@ -10,9 +12,12 @@ struct ArrowJoystick: View {
     @State private var direction: Direction?
     @State private var repeating: Task<Void, Never>?
     @State private var steps = 0
+    /// Reset by SwiftUI when the gesture ends or is cancelled, even without `onEnded`.
+    @GestureState private var isTouching = false
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Points of travel before a direction is chosen.
-    static let threshold: CGFloat = 12
+    static let threshold: CGFloat = 10
 
     enum Direction {
         case up, down, left, right
@@ -61,9 +66,12 @@ struct ArrowJoystick: View {
             .contentShape(.rect)
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isTouching) { _, touching, _ in touching = true }
                     .onChanged { value in steer(Direction(value.translation)) }
                     .onEnded { _ in steer(nil) }
             )
+            .onChange(of: isTouching) { _, touching in if !touching { steer(nil) } }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { steer(nil) } }
             .sensoryFeedback(.selection, trigger: steps) { _, _ in haptics }
             .onDisappear { steer(nil) }
             .accessibilityElement()
