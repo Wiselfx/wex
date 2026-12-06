@@ -1,29 +1,53 @@
 import Ghostty
 import SwiftUI
 
-/// Keys the software keyboard lacks, shown as the keyboard's accessory: the keys of the
-/// layout in Settings > Keyboard (Escape, Tab, sticky modifiers, characters, ...), an arrow
-/// joystick, and a key to hide the keyboard.
+/// Keys the software keyboard lacks, shown as the keyboard's accessory in three glass
+/// groups: the command palette and the composer; the keys of the layout in Settings >
+/// Keyboard (Escape, Tab, sticky modifiers, characters, ...), scrolling; the arrow joystick
+/// and a key to hide the keyboard.
 struct KeyBar: View {
     let session: TerminalSession
     let settings: TerminalSettings
     let hideKeyboard: () -> Void
     @State private var presses = 0
 
+    static let height: CGFloat = 52
+
     var body: some View {
-        HStack(spacing: 0) {
-            keys
-            ArrowJoystick(haptics: settings.keyBarHaptics, timing: settings.joystick) { press(Ghostty.KeyPress(key: $0)) }
-                .padding(.horizontal, 6)
-            Divider()
-                .padding(.vertical, 10)
-            Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down", action: hideKeyboard)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .frame(minWidth: 44, minHeight: 44)
-                .padding(.horizontal, 4)
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                HStack(spacing: 0) {
+                    iconButton("Command Palette", systemImage: "command") { session.onShowPalette?() }
+                    iconButton("Compose", systemImage: "square.and.pencil") {
+                        hideKeyboard()
+                        session.isComposing = true
+                    }
+                }
+                .glassEffect(.regular.interactive(), in: .capsule)
+                keys
+                    .glassEffect(.regular, in: .capsule)
+                HStack(spacing: 0) {
+                    ArrowJoystick(haptics: settings.keyBarHaptics, timing: settings.joystick) { press(Ghostty.KeyPress(key: $0)) }
+                        .padding(.leading, 4)
+                    iconButton("Hide Keyboard", systemImage: "keyboard.chevron.compact.down", action: hideKeyboard)
+                }
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 40)
         }
+        .frame(height: Self.height)
         .sensoryFeedback(.impact(weight: .light), trigger: presses) { _, _ in settings.keyBarHaptics }
+    }
+
+    private func iconButton(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .font(.body)
+            .foregroundStyle(.primary)
+            .frame(width: 40, height: 40)
+            .contentShape(.rect)
+            .buttonStyle(.plain)
     }
 
     private var keys: some View {
@@ -40,10 +64,16 @@ struct KeyBar: View {
                     }
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 6)
         }
         .scrollIndicators(.hidden)
+        .mask {
+            // Keys fade at the group's ends instead of being cut.
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0), .init(color: .black, location: 0.04),
+                .init(color: .black, location: 0.96), .init(color: .clear, location: 1),
+            ], startPoint: .leading, endPoint: .trailing)
+        }
         .buttonStyle(KeyCapStyle())
         .sensoryFeedback(.selection, trigger: session.modifiers) { _, _ in settings.keyBarHaptics }
     }
@@ -162,16 +192,22 @@ private struct ModifierKey: View {
     }
 }
 
-/// A key cap: a rounded fill, the accent colour while on, dimmed while pressed.
+/// A key on the glass: the bare glyph, a tinted capsule while on, a light fill while pressed.
 struct KeyCapStyle: ButtonStyle {
     var isOn = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 8)
-            .frame(minHeight: 34)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 32)
             .foregroundStyle(isOn ? Color.white : Color.primary)
-            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.secondary), in: .rect(cornerRadius: 8))
-            .opacity(configuration.isPressed ? 0.55 : 1)
+            .background {
+                if isOn {
+                    Capsule().fill(.tint)
+                } else if configuration.isPressed {
+                    Capsule().fill(.fill.secondary)
+                }
+            }
+            .contentShape(.capsule)
     }
 }

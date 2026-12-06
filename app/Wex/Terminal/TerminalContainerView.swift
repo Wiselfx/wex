@@ -14,7 +14,6 @@ final class TerminalContainerView: UIView {
         didSet { bottom.constant = -bottomInset }
     }
 
-    static let keyBarHeight: CGFloat = 48
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -37,15 +36,14 @@ final class TerminalContainerView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Installs `bar` as the terminal's input accessory, on the keyboard's background.
+    /// Installs `bar` as the terminal's input accessory: clear, so its glass groups float
+    /// over the terminal just above the keyboard.
     func installKeyBar(_ bar: KeyBar) {
         let host = UIHostingController(rootView: bar)
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
-        let accessory = UIInputView(
-            frame: CGRect(x: 0, y: 0, width: 0, height: Self.keyBarHeight),
-            inputViewStyle: .keyboard
-        )
+        let accessory = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: KeyBar.height))
+        accessory.backgroundColor = .clear
         accessory.addSubview(host.view)
         NSLayoutConstraint.activate([
             host.view.topAnchor.constraint(equalTo: accessory.topAnchor),

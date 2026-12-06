@@ -3,13 +3,18 @@ import UIKit
 import WexClient
 import WexProtocol
 
-/// The terminal of one block, switchable to the server's other blocks: title menu, two-finger
-/// swipe, ⌘[ ⌘], ⌘1 to ⌘9 and the command palette. Pages slide in the direction of travel.
+/// The terminal of one block, switchable to the server's other blocks: title menu, window
+/// taskbar, two-finger swipe, ⌘[ ⌘], ⌘1 to ⌘9 and the command palette. Pages slide in the
+/// direction of travel.
 ///
-/// A block in a session window switches among that window's panes, in layout order; the
-/// window strip above switches windows. A detached block switches among detached blocks.
-/// On a wide screen a window's panes show side by side in a ``PaneCanvas``; the shown
-/// block is the focused pane.
+/// Chrome: the system back button; the title (program, name, session) with its menu of
+/// windows and panes; one More menu. The session's windows sit in a taskbar at the bottom,
+/// above the keyboard while it shows. Pulling down from the top bar opens the command
+/// palette. Nothing else floats over the terminal.
+///
+/// A block in a session window switches among that window's panes, in layout order. A
+/// detached block switches among detached blocks. On a wide screen a window's panes show
+/// side by side in a ``PaneCanvas``; the shown block is the focused pane.
 struct TerminalScreen: View {
     private let server: ServerSession
     @Environment(TerminalSettings.self) private var settings
@@ -33,6 +38,11 @@ struct TerminalScreen: View {
     @State private var isRenamingWindow = false
     @State private var newWindowLabel = ""
     @State private var actionError: String?
+    @State private var isRenamingSession = false
+    @State private var newSessionLabel = ""
+    @State private var isConfirmingCloseSession = false
+    /// How far a pull from the top bar has gone; 0 when none.
+    @State private var pull: CGFloat = 0
     private let initial: BlockInfo
 
     init(server: ServerSession, block: BlockInfo) {
@@ -65,27 +75,39 @@ struct TerminalScreen: View {
             }
         }
         .clipped()
-        .navigationTitle(name(of: blockID))
-        .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let place, place.session.windows.count > 1 || canvas == nil && place.window.layout.blocks.count > 1 {
-                WindowStrip(
-                    session: place.session, window: place.window, current: blockID, showsMinimap: canvas == nil, blocks: server.blocks
+        .overlay(alignment: .bottom) {
+            if showsTaskbar {
+                WindowTaskbar(
+                    windows: place?.session.windows ?? [], current: place?.window.id, blocks: server.blocks
                 ) { window in
                     show(window.focusedBlock, keepingKeyboard: hasKeyboard)
                 } newWindow: {
-                    Task { await newWindow() }
+                    run(.newWindow)
                 } renameWindow: { window in
                     startRenameWindow(window)
                 } closeWindow: { window in
                     Task { await closeWindow(window) }
-                } nextPane: {
-                    switchBlock(.offset(1), keepingKeyboard: hasKeyboard)
                 }
-                .transition(.moving(.move(edge: .top).combined(with: .opacity)))
+                .padding(.bottom, Self.taskbarGap)
+                .transition(.moving(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
-        .animation(Motion.fading(.snappy), value: place?.session.windows.count ?? 0)
+        .animation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.9)), value: showsTaskbar)
+        .overlay(alignment: .top) {
+            if pull > 0 {
+                PullIndicator(distance: pull)
+            }
+        }
+        .background {
+            TopBarPull { distance in
+                pull = distance
+            } ended: { armed in
+                withAnimation(Motion.moving(.spring(response: 0.3, dampingFraction: 0.85))) { pull = 0 }
+                if armed { showsPalette = true }
+            }
+        }
+        .navigationTitle(name(of: blockID))
+        .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .top) {
             UndoCloseBanner(server: server, edge: .top) { reopened in
                 show(reopened.id, keepingKeyboard: session?.hasKeyboard?() ?? false)
@@ -102,33 +124,23 @@ struct TerminalScreen: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Command Palette", systemImage: "command") { showsPalette = true }
+            ToolbarItem(placement: .principal) {
+                TerminalTitleMenu(
+                    block: block, title: name(of: blockID), subtitle: subtitle, place: place,
+                    detached: server.detachedBlocks, name: name(of:), act: perform
+                )
             }
-            if server.sessions.contains(where: { !$0.windows.isEmpty }) {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Windows", systemImage: "square.grid.2x2") { showsOverview = true }
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                TerminalMoreMenu(
+                    inWindow: place != nil,
+                    paneCount: place?.window.layout.blocks.count ?? 1,
+                    windowIndex: place.flatMap { place in place.session.windows.firstIndex { $0.id == place.window.id } } ?? 0,
+                    windowCount: place?.session.windows.count ?? 1,
+                    ports: block.ports,
+                    offersKeyboard: !settings.opensKeyboardOnTap,
+                    act: perform
+                )
             }
-        }
-        .toolbarTitleMenu {
-            if switchIDs.count > 1 {
-                Picker(place == nil ? LocalizedStringKey("Terminal") : LocalizedStringKey("Pane"), selection: selection) {
-                    ForEach(switchIDs, id: \.self) { id in
-                        Text(name(of: id)).tag(id)
-                    }
-                }
-                .pickerStyle(.inline)
-            }
-            if place != nil {
-                Section {
-                    Button("Split Right", systemImage: "rectangle.split.2x1") { run(.splitRight) }
-                    Button("Split Down", systemImage: "rectangle.split.1x2") { run(.splitDown) }
-                    Button("New Window", systemImage: "macwindow.badge.plus") { run(.newWindow) }
-                }
-            }
-            Button("Rename…", systemImage: "pencil", action: startRename)
-            Button("Close Terminal", systemImage: "xmark", role: .destructive) { Task { await close() } }
         }
         .sheet(isPresented: $showsPalette, onDismiss: runPendingCommand) {
             CommandPalette(
@@ -161,6 +173,18 @@ struct TerminalScreen: View {
         } message: {
             Text("An empty label restores the default.")
         }
+        .alert("Rename Session", isPresented: $isRenamingSession) {
+            TextField("Label", text: $newSessionLabel)
+            Button("Rename") { Task { await renameSession() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("An empty label restores the default.")
+        }
+        .confirmationDialog("Close this session?", isPresented: $isConfirmingCloseSession, titleVisibility: .visible) {
+            Button("Close Session", role: .destructive) { Task { await closeSession() } }
+        } message: {
+            Text("Every window and terminal in the session ends.")
+        }
         .alert("Request Failed", isPresented: hasActionError) {
         } message: {
             Text(actionError ?? "")
@@ -176,6 +200,22 @@ struct TerminalScreen: View {
         sizeClass == .regular ? place : nil
     }
 
+    /// Space between the taskbar and the bottom it sits on.
+    private static let taskbarGap: CGFloat = 4
+
+    /// The taskbar shows unless the composer has the bottom.
+    private var showsTaskbar: Bool {
+        !(session?.isComposing ?? false)
+    }
+
+    /// "Session › Window" under the title; "Terminal" for a detached block.
+    private var subtitle: String {
+        guard let place else { return String(localized: "Detached") }
+        let panes = place.window.layout.blocks
+        let pane = panes.count > 1 ? String(localized: " · \((panes.firstIndex(of: blockID) ?? 0) + 1)/\(panes.count)") : ""
+        return place.session.label + pane
+    }
+
     private var slide: AnyTransition {
         .asymmetric(
             insertion: .move(edge: forward ? .trailing : .leading),
@@ -187,6 +227,7 @@ struct TerminalScreen: View {
     private func page(_ info: BlockInfo, isActive: Bool) -> some View {
         TerminalPage(
             server: server, block: info, opensKeyboard: opensKeyboard, isActive: isActive,
+            bottomBar: showsTaskbar ? WindowTaskbar.height + Self.taskbarGap : 0,
             onTouch: { [id = info.id] in
                 if id != blockID { show(id, keepingKeyboard: hasKeyboard) }
             }
@@ -218,10 +259,6 @@ struct TerminalScreen: View {
     }
 
     private var hasKeyboard: Bool { session?.hasKeyboard?() ?? false }
-
-    private var selection: Binding<BlockID> {
-        Binding { blockID } set: { show($0, keepingKeyboard: false) }
-    }
 
     private var hasActionError: Binding<Bool> {
         Binding { actionError != nil } set: { if !$0 { actionError = nil } }
@@ -378,6 +415,77 @@ struct TerminalScreen: View {
     }
 
     // MARK: Actions
+
+    private func perform(_ action: TerminalTitleAction) {
+        switch action {
+        case let .show(id): show(id, keepingKeyboard: hasKeyboard)
+        case .newWindow: run(.newWindow)
+        case .overview: showsOverview = true
+        }
+    }
+
+    private func perform(_ action: TerminalMenuAction) {
+        switch action {
+        case .splitRight: run(.splitRight)
+        case .splitDown: run(.splitDown)
+        case .closePane, .closeTerminal: Task { await close() }
+        case .newWindow: run(.newWindow)
+        case .renameWindow:
+            if let place { startRenameWindow(place.window) }
+        case let .moveWindow(step): Task { await moveWindow(by: step) }
+        case .markUnread: server.markUnread(blockID)
+        case .closeWindow:
+            if let place { Task { await closeWindow(place.window) } }
+        case .renameTerminal: startRename()
+        case .compose: session?.isComposing = true
+        case .insertPhoto: session?.insertSource = .photos
+        case .insertFile: session?.insertSource = .files
+        case .find: session?.perform?(.find)
+        case let .openPort(port): session?.onOpenPort?(port, nil)
+        case .showKeyboard:
+            session?.isComposing = false
+            session?.showKeyboard?()
+        case .settings: showsSettings = true
+        case .renameSession:
+            newSessionLabel = place?.session.label ?? ""
+            isRenamingSession = true
+        case .closeSession: isConfirmingCloseSession = true
+        }
+    }
+
+    /// Moves the shown window `step` places along the session's windows.
+    private func moveWindow(by step: Int) async {
+        guard let place, let index = place.session.windows.firstIndex(where: { $0.id == place.window.id }) else { return }
+        let windows = place.session.windows
+        let target = index + step
+        guard windows.indices.contains(target) else { return }
+        // Before the window that will follow it; nil: to the end.
+        let before: WindowID? = step < 0 ? windows[target].id : (target + 1 < windows.count ? windows[target + 1].id : nil)
+        do {
+            try await server.moveWindow(place.window.id, in: place.session.id, before: before)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func renameSession() async {
+        guard let place else { return }
+        do {
+            try await server.renameSession(place.session.id, to: newSessionLabel.trimmingCharacters(in: .whitespaces))
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func closeSession() async {
+        guard let place else { return }
+        do {
+            try await server.destroySession(place.session.id)
+            dismiss()
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
 
     private func runPendingCommand() {
         let command = pendingCommand

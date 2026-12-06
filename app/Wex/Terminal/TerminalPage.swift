@@ -3,9 +3,9 @@ import QuickLook
 import SwiftUI
 import WexProtocol
 
-/// One block's terminal, composer and toolbar. ``TerminalScreen`` swaps pages when the
-/// block changes; a split canvas shows several, and only the active one has the toolbar
-/// and takes the keyboard.
+/// One block's terminal and composer. ``TerminalScreen`` swaps pages when the block
+/// changes and owns the screen's bars; a split canvas shows several pages, and only the
+/// active one takes the keyboard.
 struct TerminalPage: View {
     @State private var session: TerminalSession
     @Environment(\.scenePhase) private var scenePhase
@@ -20,12 +20,14 @@ struct TerminalPage: View {
 
     private let opensKeyboard: Bool
     private let isActive: Bool
+    /// Height of the screen's bar over the terminal's bottom (the window taskbar), kept clear.
+    private let bottomBar: CGFloat
     private let onTouch: (() -> Void)?
     private let onSwitch: (BlockSwitch, _ hadKeyboard: Bool) -> Void
     private let onShown: (TerminalSession) -> Void
 
     init(
-        server: ServerSession, block: BlockInfo, opensKeyboard: Bool, isActive: Bool = true,
+        server: ServerSession, block: BlockInfo, opensKeyboard: Bool, isActive: Bool = true, bottomBar: CGFloat = 0,
         onTouch: (() -> Void)? = nil,
         onShown: @escaping (TerminalSession) -> Void,
         onSwitch: @escaping (BlockSwitch, Bool) -> Void
@@ -35,6 +37,7 @@ struct TerminalPage: View {
         self.server = server
         self.opensKeyboard = opensKeyboard
         self.isActive = isActive
+        self.bottomBar = bottomBar
         self.onTouch = onTouch
         self.onSwitch = onSwitch
         _session = State(initialValue: server.terminals.session(for: block.id, server: server))
@@ -46,7 +49,7 @@ struct TerminalPage: View {
         ZStack(alignment: .bottom) {
             TerminalView(
                 session: session, settings: settings,
-                bottomInset: session.isComposing ? composerHeight : 0,
+                bottomInset: session.isComposing ? composerHeight : bottomBar,
                 theme: theme,
                 takesFocus: isActive
             )
@@ -69,27 +72,8 @@ struct TerminalPage: View {
                     .transition(.moving(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if session.isScrolledBack {
-                Button("Scroll to Bottom", systemImage: "arrow.down") { session.scrollToLive?() }
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: .circle)
-                    .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
-                    .padding(.trailing, 16)
-                    .padding(.bottom, (session.isComposing ? composerHeight : 0) + 16)
-                    .transition(.moving(.scale(scale: 0.6).combined(with: .opacity)))
-            }
-        }
-        .animation(Motion.fading(.snappy), value: session.isScrolledBack)
         .animation(Motion.fading(.smooth(duration: 0.25)), value: session.isComposing)
         .background(Color(theme.background))
-        .toolbar {
-            if isActive {
-                toolbarItems
-            }
-        }
         .attachmentPickers(source: $session.insertSource) { attachments in
             Task { await session.insert(attachments) }
         } failed: { session.uploadError = $0 }
@@ -165,44 +149,6 @@ struct TerminalPage: View {
                     session.showKeyboard?()
                 }
             }
-        }
-    }
-
-    @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button("Compose", systemImage: "square.and.pencil") { session.isComposing.toggle() }
-            Button("Show Keyboard", systemImage: "keyboard") {
-                session.isComposing = false
-                session.showKeyboard?()
-            }
-            Menu("More", systemImage: "ellipsis") {
-                Section {
-                    Button("Insert Photo…", systemImage: "photo") { session.insertSource = .photos }
-                    Button("Insert File…", systemImage: "doc") { session.insertSource = .files }
-                }
-                .menuActionDismissBehavior(.enabled)
-                Section {
-                    Button("Find…", systemImage: "magnifyingglass") { session.perform?(.find) }
-                }
-                .menuActionDismissBehavior(.enabled)
-                if !block.ports.isEmpty {
-                    Section("Ports") {
-                        ForEach(block.ports, id: \.self) { port in
-                            Button("Open Port \(String(port))", systemImage: "globe") { openPort(port) }
-                        }
-                    }
-                    .menuActionDismissBehavior(.enabled)
-                }
-                Section {
-                    Button("Previous Prompt", systemImage: "chevron.up") { session.perform?(.previousPrompt) }
-                    Button("Next Prompt", systemImage: "chevron.down") { session.perform?(.nextPrompt) }
-                }
-                Section {
-                    Button("Scroll to Top", systemImage: "arrow.up.to.line") { session.perform?(.top) }
-                    Button("Scroll to Bottom", systemImage: "arrow.down.to.line") { session.perform?(.bottom) }
-                }
-            }
-            .menuActionDismissBehavior(.disabled)
         }
     }
 

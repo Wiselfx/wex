@@ -124,6 +124,15 @@ extension ServerSession {
         )
     }
 
+    /// Moves `window` before `before` in its session; nil: to the end.
+    func moveWindow(_ window: WindowID, in session: SessionID, before: WindowID?) async throws {
+        let control = try requireControl()
+        _ = try await control.call(
+            .sessionMoveWindow(MoveWindow(session: session, window: window, beforeWindow: before)), returning: EmptyResult.self
+        )
+        try await reloadSession(session)
+    }
+
     /// An empty label restores the server's.
     func renameSession(_ session: SessionID, to label: String) async throws {
         let control = try requireControl()
