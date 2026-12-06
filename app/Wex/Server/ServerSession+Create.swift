@@ -10,7 +10,7 @@ extension ServerSession {
     /// How long a create waits for the link to return before giving up.
     static let createRetryWindow: Duration = .seconds(10)
 
-    func create<Result: Decodable>(
+    func create<Result: Decodable & Sendable>(
         _ call: (_ key: String) -> ControlCall, returning: Result.Type
     ) async throws -> Result {
         let key = UUID().uuidString

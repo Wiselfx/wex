@@ -34,6 +34,20 @@ struct KeyboardSettingsView: View {
             Section {
                 NavigationLink("Layout") { KeyBarLayoutEditor() }
                 NavigationLink("Characters") { KeyBarCharactersEditor() }
+                NavigationLink("Control Shortcuts") {
+                    KeyBarGroupEditor(
+                        title: "Control Shortcuts", items: $settings.keyBarLayout.shortcuts, defaults: KeyBarLayout.defaultShortcuts
+                    ) { letter in
+                        ("⌃" + letter.uppercased(), String(localized: "Control \(letter.uppercased())"))
+                    }
+                }
+                NavigationLink("Function Keys") {
+                    KeyBarGroupEditor(
+                        title: "Function Keys", items: $settings.keyBarLayout.functionKeys, defaults: KeyBarLayout.defaultFunctionKeys
+                    ) { number in
+                        ("F\(number)", "F\(number)")
+                    }
+                }
                 Toggle("Use Symbols", isOn: $settings.keyBarSymbols)
                 Toggle("Haptic Feedback", isOn: $settings.keyBarHaptics)
             } header: {

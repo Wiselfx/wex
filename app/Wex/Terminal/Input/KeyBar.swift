@@ -66,7 +66,46 @@ struct KeyBar: View {
             .labelStyle(.iconOnly)
             .buttonBorderShape(.roundedRectangle(radius: 8))
             .controlSize(.small)
-        } else {
+        } else if item.isGroup {
+            let isCollapsed = settings.keyBarLayout.collapsed.contains(item)
+            groupCap(title, item: item, isCollapsed: isCollapsed)
+            if !isCollapsed { groupKeys(item) }
+        }
+    }
+
+    /// Collapses or expands its group's keys, which follow it.
+    private func groupCap(_ title: String, item: KeyBarLayout.Key, isCollapsed: Bool) -> some View {
+        Button {
+            withAnimation(Motion.moving(.snappy(duration: 0.2))) {
+                settings.keyBarLayout.collapsed.formSymmetricDifference([item])
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text(verbatim: title)
+                    .font(.footnote.monospaced())
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.left")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityLabel(item.name)
+        .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+        .accessibilityHint(isCollapsed ? "Shows the group's keys." : "Hides the group's keys.")
+    }
+
+    @ViewBuilder private func groupKeys(_ item: KeyBarLayout.Key) -> some View {
+        switch item {
+        case .shortcuts:
+            ForEach(settings.keyBarLayout.shownShortcuts, id: \.self) { letter in
+                key("⌃" + letter.uppercased(), label: String(localized: "Control \(letter.uppercased())")) {
+                    press(Ghostty.KeyPress(key: .letter(Character(letter)), modifiers: .control))
+                }
+            }
+        case .functionKeys:
+            ForEach(settings.keyBarLayout.shownFunctionKeys, id: \.self) { number in
+                key("F\(number)", label: "F\(number)") { press(Ghostty.KeyPress(key: .function(number))) }
+            }
+        default:
             ForEach(settings.keyBarLayout.characters, id: \.self) { text in
                 key(text, label: text) { type(text) }
             }

@@ -8,6 +8,8 @@ public enum KeyCode: Hashable, Sendable {
     case letter(Character)
     /// 0 through 9.
     case digit(UInt8)
+    /// F1 through F12.
+    case function(UInt8)
     /// A key with no code of its own; only its text is sent.
     case unidentified
 
@@ -38,6 +40,9 @@ public enum KeyCode: Hashable, Sendable {
         case let .digit(value):
             // GHOSTTY_KEY_DIGIT_0 ... GHOSTTY_KEY_DIGIT_9 are contiguous.
             value <= 9 ? GhosttyKey(rawValue: GHOSTTY_KEY_DIGIT_0.rawValue + UInt32(value)) : GHOSTTY_KEY_UNIDENTIFIED
+        case let .function(number):
+            // GHOSTTY_KEY_F1 ... GHOSTTY_KEY_F12 are contiguous.
+            (1...12).contains(number) ? GhosttyKey(rawValue: GHOSTTY_KEY_F1.rawValue + UInt32(number - 1)) : GHOSTTY_KEY_UNIDENTIFIED
         case .unidentified: GHOSTTY_KEY_UNIDENTIFIED
         }
     }

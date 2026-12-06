@@ -26,6 +26,14 @@ struct KeyEncoderTests {
         #expect(shiftedRight == bytes("\u{1b}[1;2C"))
     }
 
+    @Test func functionKeys() throws {
+        let encoder = try KeyEncoder()
+        let terminal = try Terminal(cols: 20, rows: 4)
+        #expect(encoder.encode(KeyPress(key: .function(1)), for: terminal) == bytes("\u{1b}OP"))
+        #expect(encoder.encode(KeyPress(key: .function(5)), for: terminal) == bytes("\u{1b}[15~"))
+        #expect(encoder.encode(KeyPress(key: .function(12)), for: terminal) == bytes("\u{1b}[24~"))
+    }
+
     @Test func plainTextPassesThrough() throws {
         let encoder = try KeyEncoder()
         #expect(encoder.encode(KeyPress(key: .unidentified, text: "é"), for: nil) == bytes("é"))
