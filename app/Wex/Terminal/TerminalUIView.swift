@@ -134,6 +134,8 @@ final class TerminalUIView: UIView {
 
     // Keyboard state (see TerminalUIView+Keyboard.swift).
     var composition = Composition()
+    /// Dictation is recognizing speech; an ellipsis holds the place at the cursor.
+    var isAwaitingDictation = false
     /// With autocorrect: text typed on the software keyboard since the last newline, special
     /// key, tap or paste. It precedes the composition in the text input document, so the
     /// keyboard can correct the words in it.

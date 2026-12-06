@@ -122,18 +122,45 @@ extension TerminalUIView: UITextInput {
 
     private func setComposition(_ new: Composition) {
         composition = new
-        compositionLabel.isHidden = new.isEmpty
-        guard !new.isEmpty else { return }
-        compositionLabel.attributedText = NSAttributedString(string: new.text, attributes: [
-            .font: font.regular,
-            .foregroundColor: UIColor.white,
-            .backgroundColor: UIColor.black,
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-        ])
+        compositionLabel.isHidden = new.isEmpty && !isAwaitingDictation
+        if new.isEmpty, isAwaitingDictation {
+            compositionLabel.attributedText = NSAttributedString(string: "…", attributes: [
+                .font: font.regular,
+                .foregroundColor: UIColor.secondaryLabel,
+                .backgroundColor: UIColor.black,
+            ])
+        } else if !new.isEmpty {
+            compositionLabel.attributedText = NSAttributedString(string: new.text, attributes: [
+                .font: font.regular,
+                .foregroundColor: UIColor.white,
+                .backgroundColor: UIColor.black,
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+            ])
+        } else {
+            return
+        }
         compositionLabel.sizeToFit()
         var origin = cursorFrame.origin
         origin.x = max(0, min(origin.x, bounds.width - compositionLabel.bounds.width))
         compositionLabel.frame.origin = origin
+    }
+
+    // MARK: Dictation
+
+    /// Speech is being recognized: an ellipsis at the cursor until the text arrives.
+    func insertDictationResultPlaceholder() -> Any {
+        isAwaitingDictation = true
+        setComposition(composition)
+        return DictationPlaceholder()
+    }
+
+    func removeDictationResultPlaceholder(_ placeholder: Any, willInsertResult: Bool) {
+        isAwaitingDictation = false
+        setComposition(composition)
+    }
+
+    func frame(forDictationResultPlaceholder placeholder: Any) -> CGRect {
+        isAwaitingDictation && composition.isEmpty ? compositionLabel.frame : cursorFrame
     }
 
     // MARK: Positions
