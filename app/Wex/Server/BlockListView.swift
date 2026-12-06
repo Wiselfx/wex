@@ -12,6 +12,8 @@ struct BlockListView: View {
     @State private var isShowingError = false
     @State private var isShowingActivity = false
     @State private var isShowingConnectionInfo = false
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.openWindow) private var openWindow
     private let ledger = ActivityLedger.shared
     @State private var renaming: BlockInfo?
     @State private var newName = ""
@@ -212,6 +214,11 @@ struct BlockListView: View {
                     .tint(.indigo)
             }
             .contextMenu {
+                if supportsMultipleWindows {
+                    Button("Open in New Window", systemImage: "macwindow.badge.plus") {
+                        openWindow(id: TerminalWindow.sceneID, value: TerminalWindowTarget(host: host.id, block: block.id.rawValue))
+                    }
+                }
                 Button("Rename", systemImage: "pencil") { startRename(block) }
                 if ledger.isMuted(block) {
                     Button("Unmute", systemImage: "bell") { session.setMuted(block.id, false) }

@@ -2,7 +2,8 @@ import WexProtocol
 
 /// Keeps the terminals of recently shown blocks attached, so switching back to a pane or
 /// window shows its screen at once instead of re-attaching from a snapshot. Shown terminals
-/// are never evicted; beyond ``limit`` hidden ones, the longest hidden is stopped.
+/// are never evicted (one block can show in several windows); beyond ``limit`` hidden ones,
+/// the longest hidden is stopped.
 @MainActor
 final class TerminalCache {
     static let limit = 4
@@ -10,7 +11,8 @@ final class TerminalCache {
     private var sessions: [BlockID: TerminalSession] = [:]
     /// Hidden blocks, longest hidden first.
     private var hidden: [BlockID] = []
-    private var shown: Set<BlockID> = []
+    /// Pages showing each block.
+    private var shown: [BlockID: Int] = [:]
 
     /// The block's terminal, made on first use.
     func session(for block: BlockID, server: ServerSession) -> TerminalSession {
@@ -21,14 +23,16 @@ final class TerminalCache {
     }
 
     func show(_ block: BlockID) {
-        shown.insert(block)
+        shown[block, default: 0] += 1
         hidden.removeAll { $0 == block }
     }
 
     /// The block's page went away; its terminal stays attached unless it is over the limit
     /// or the block no longer exists.
     func hide(_ block: BlockID, existing: some Collection<BlockID>) {
-        shown.remove(block)
+        let pages = (shown[block] ?? 1) - 1
+        shown[block] = pages > 0 ? pages : nil
+        guard pages <= 0 else { return }
         hidden.removeAll { $0 == block }
         hidden.append(block)
         for gone in hidden where !existing.contains(gone) { stop(gone) }
@@ -44,7 +48,7 @@ final class TerminalCache {
         sessions.values.forEach { $0.stop() }
         sessions = [:]
         hidden = []
-        shown = []
+        shown = [:]
     }
 
     private func stop(_ block: BlockID) {
