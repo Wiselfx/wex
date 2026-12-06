@@ -15,6 +15,8 @@ struct BlockRow: View {
         block.activity.state.flatMap { AlertKind($0) }?.showsInList ?? true
     }
 
+    @Environment(TerminalSettings.self) private var settings
+
     var body: some View {
         HStack(spacing: 12) {
             ProgramIcon(block: block)
@@ -84,7 +86,7 @@ struct BlockRow: View {
     }
 
     private var title: String {
-        let name = block.displayName
+        let name = block.displayName(preferringGenerated: settings.prefersGeneratedTitles)
         return name.isEmpty ? String(localized: "Shell") : name
     }
 

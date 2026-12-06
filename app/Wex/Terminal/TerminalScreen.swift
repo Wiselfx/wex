@@ -861,9 +861,7 @@ struct TerminalScreen: View {
     }
 
     private func name(of id: BlockID) -> String {
-        guard let block = server.blocks.first(where: { $0.id == id }), !block.displayName.isEmpty else {
-            return String(localized: "Terminal")
-        }
-        return block.displayName
+        let name = server.blocks.first { $0.id == id }?.displayName(preferringGenerated: settings.prefersGeneratedTitles) ?? ""
+        return name.isEmpty ? String(localized: "Terminal") : name
     }
 }

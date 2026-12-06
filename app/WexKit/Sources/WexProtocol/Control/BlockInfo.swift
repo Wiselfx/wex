@@ -42,8 +42,34 @@ public struct BlockInfo: Hashable, Sendable, Codable, Identifiable {
 
     /// What to call the block: its name, else its title, else its program.
     public var displayName: String {
-        if !name.isEmpty { return name }
-        if !title.isEmpty { return title }
-        return process.isEmpty ? (command.first ?? "") : process
+        displayName(preferringGenerated: false)
     }
+
+    /// What to call the block. With `preferringGenerated`, a title set while a shell is in
+    /// the foreground (a prompt's title) gives way to the program and its directory; names
+    /// given to the block, and titles programs set for themselves, still show.
+    public func displayName(preferringGenerated: Bool) -> String {
+        if !name.isEmpty { return name }
+        if !title.isEmpty, !(preferringGenerated && isShellInForeground) { return title }
+        return preferringGenerated ? generatedName : program
+    }
+
+    /// The program and the last part of its directory: `vim · project`.
+    public var generatedName: String {
+        let directory = pwd.split(separator: "/").last.map(String.init) ?? (pwd.isEmpty ? "" : "/")
+        return directory.isEmpty ? program : "\(program) · \(directory)"
+    }
+
+    private var program: String {
+        process.isEmpty ? (command.first.map { String($0.split(separator: "/").last ?? "") } ?? "") : process
+    }
+
+    /// The foreground process is a shell: a title now is the prompt's.
+    private var isShellInForeground: Bool {
+        Self.shells.contains(process.hasPrefix("-") ? String(process.dropFirst()) : process)
+    }
+
+    private static let shells: Set<String> = [
+        "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "tcsh", "csh", "nu", "elvish", "xonsh", "pwsh", "ash",
+    ]
 }

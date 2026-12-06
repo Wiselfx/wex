@@ -8,6 +8,8 @@ struct WindowCard: View {
     let blocks: [BlockInfo]
     let isCurrent: Bool
 
+    @Environment(TerminalSettings.self) private var settings
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { proxy in
@@ -49,7 +51,7 @@ struct WindowCard: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 3) {
                 ActivityDot(state: block?.activity.state)
-                Text(block.map { $0.displayName.isEmpty ? String(localized: "Terminal") : $0.displayName } ?? "")
+                Text(block.map(shownName) ?? "")
                     .font(.caption2)
                     .lineLimit(1)
             }
@@ -62,5 +64,10 @@ struct WindowCard: View {
             RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator), lineWidth: isFocused ? 1.5 : 0.5)
         }
+    }
+
+    private func shownName(_ block: BlockInfo) -> String {
+        let name = block.displayName(preferringGenerated: settings.prefersGeneratedTitles)
+        return name.isEmpty ? String(localized: "Terminal") : name
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// A section of Settings and the words that find it in the settings search: its title,
 /// every setting in it, and the settings of the page it opens.
 enum SettingsTopic: CaseIterable {
-    case appearance, panes, font, theme, cursor, scrolling, links, keyboard, activity, about
+    case appearance, panes, font, theme, cursor, titles, scrolling, links, keyboard, activity, about
 
     var words: [String] {
         switch self {
@@ -21,6 +21,9 @@ enum SettingsTopic: CaseIterable {
         case .cursor:
             [String(localized: "Cursor"), String(localized: "Style"), String(localized: "Blink"), String(localized: "Block"),
              String(localized: "Bar"), String(localized: "Underline"), String(localized: "Glide"), String(localized: "Trail")]
+        case .titles:
+            [String(localized: "Titles"), String(localized: "Prefer Generated Titles"), String(localized: "Names"), String(localized: "Program"),
+             String(localized: "Directory")]
         case .scrolling:
             [String(localized: "Smooth Scrolling"), String(localized: "Scroll"), String(localized: "Selection"), String(localized: "Copy")]
         case .links:

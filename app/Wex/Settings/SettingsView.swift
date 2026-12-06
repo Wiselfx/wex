@@ -59,6 +59,7 @@ struct SettingsView: View {
                     page("Terminal") {
                         fontSection
                         cursorSection
+                        titlesSection
                         scrollingSection
                         linksSection
                     }
@@ -96,6 +97,7 @@ struct SettingsView: View {
             if shows(.font) { fontSection }
             if shows(.theme) { themeSection }
             if shows(.cursor) { cursorSection }
+            if shows(.titles) { titlesSection }
             if shows(.scrolling) { scrollingSection }
             if shows(.links) { linksSection }
             if shows(.keyboard) {
@@ -166,6 +168,17 @@ struct SettingsView: View {
             Text("Appearance")
         } footer: {
             Text("Tint with Theme: buttons and controls take the terminal theme's cursor color. Match Program Backgrounds: the screen around a terminal takes the background a full-screen program, such as an editor, paints. Hide Status Bar: over terminals, the clock and signal give their rows to the terminal. Animation: how panes, pages and banners move, open and close; Off shows changes at once. Reduce Motion in the system's settings turns movement into fades.")
+        }
+    }
+
+    @ViewBuilder private var titlesSection: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle("Prefer Generated Titles", isOn: $settings.prefersGeneratedTitles)
+        } header: {
+            Text("Titles")
+        } footer: {
+            Text("Terminals are called by their program and its directory instead of the title a shell's prompt sets. Titles programs set for themselves, and names given to terminals, still show.")
         }
     }
 

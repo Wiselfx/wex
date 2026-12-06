@@ -153,6 +153,11 @@ final class TerminalSettings {
         didSet { defaults.set(evensOutPanes, forKey: Key.evensOutPanes) }
     }
 
+    /// A title a shell set gives way to the program and its directory.
+    var prefersGeneratedTitles: Bool {
+        didSet { defaults.set(prefersGeneratedTitles, forKey: Key.prefersGeneratedTitles) }
+    }
+
     /// The system status bar is hidden over terminals.
     var hidesStatusBar: Bool {
         didSet { defaults.set(hidesStatusBar, forKey: Key.hidesStatusBar) }
@@ -265,6 +270,7 @@ final class TerminalSettings {
         static let colorScheme = "appearance.colorScheme"
         static let tintsWithTheme = "appearance.tintsWithTheme"
         static let hidesStatusBar = "appearance.hidesStatusBar"
+        static let prefersGeneratedTitles = "terminal.prefersGeneratedTitles"
         static let evensOutPanes = "panes.evenOut"
         static let matchesProgramBackgrounds = "appearance.matchesProgramBackgrounds"
         static let darkTheme = "theme.dark"
@@ -316,6 +322,7 @@ final class TerminalSettings {
         animationStyle = defaults.string(forKey: AnimationStyle.key).flatMap(AnimationStyle.init) ?? .snappy
         tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
         hidesStatusBar = defaults.bool(forKey: Key.hidesStatusBar)
+        prefersGeneratedTitles = defaults.bool(forKey: Key.prefersGeneratedTitles)
         evensOutPanes = defaults.object(forKey: Key.evensOutPanes) as? Bool ?? true
         matchesProgramBackgrounds = defaults.object(forKey: Key.matchesProgramBackgrounds) as? Bool ?? true
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name

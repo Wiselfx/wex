@@ -12,6 +12,8 @@ struct ActivityListView: View {
         (.blocked, "Waiting"), (.error, "Failed"), (.working, "Working"), (.done, "Done"),
     ]
 
+    @Environment(TerminalSettings.self) private var settings
+
     var body: some View {
         NavigationStack {
             List {
@@ -53,7 +55,7 @@ struct ActivityListView: View {
     private func row(_ block: BlockInfo) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(block.displayName.isEmpty ? String(localized: "Terminal") : block.displayName)
+                Text(shownName(block))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 ActivityBadge(activity: block.activity)
@@ -70,5 +72,10 @@ struct ActivityListView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func shownName(_ block: BlockInfo) -> String {
+        let name = block.displayName(preferringGenerated: settings.prefersGeneratedTitles)
+        return name.isEmpty ? String(localized: "Terminal") : name
     }
 }

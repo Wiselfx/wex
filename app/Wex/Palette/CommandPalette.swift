@@ -36,6 +36,8 @@ struct CommandPalette: View {
     @AppStorage("palette.recent") private var recentIDs = ""
     private static let recentCount = 4
 
+    @Environment(TerminalSettings.self) private var settings
+
     var body: some View {
         Group {
             if let page {
@@ -183,7 +185,7 @@ struct CommandPalette: View {
             HStack(spacing: 12) {
                 ProgramIcon(block: block, size: 20)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(block.displayName.isEmpty ? String(localized: "Terminal") : block.displayName)
+                    Text(shownName(block))
                         .lineLimit(1)
                     if let context = context(block.id) {
                         Text(context)
@@ -281,5 +283,10 @@ struct CommandPalette: View {
         var ids = recentIDs.split(separator: ",").map(String.init).filter { $0 != command.id }
         ids.insert(command.id, at: 0)
         recentIDs = ids.prefix(Self.recentCount).joined(separator: ",")
+    }
+
+    private func shownName(_ block: BlockInfo) -> String {
+        let name = block.displayName(preferringGenerated: settings.prefersGeneratedTitles)
+        return name.isEmpty ? String(localized: "Terminal") : name
     }
 }
