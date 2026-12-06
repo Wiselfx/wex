@@ -47,8 +47,23 @@ struct BlockListView: View {
                     }
                     Button("Retry Now") { session.reconnectNow() }
                 }
+            case let .halted(reason):
+                Section {
+                    Label(reason, systemImage: "exclamationmark.octagon")
+                        .foregroundStyle(.red)
+                    Button("Try Again") { session.reconnectNow() }
+                }
             case .connected:
-                EmptyView()
+                if let restartedAt = session.restartedAt {
+                    Section {
+                        Label {
+                            Text("The server restarted at \(restartedAt, format: .dateTime.hour().minute()). Terminals are back with their history; programs that were running ended.")
+                        } icon: {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
+                        Button("Dismiss") { session.restartedAt = nil }
+                    }
+                }
             }
             ForEach(session.sessions) { item in
                 ForEach(item.windows) { window in

@@ -3,6 +3,7 @@
   "result": {
     "api_revision": 1,
     "hostname": "devbox",
+    "instance": "5b0f3c1e-8a2d-4f61-9c47-2e9d1a7b6c30",
     "limits": {
       "max_blocks": 64,
       "scrollback_bytes": 67108864

@@ -132,6 +132,7 @@ fn control_fixtures() -> Vec<(&'static str, Value)> {
                     api_revision: API_REVISION,
                     snapshot_format: SNAPSHOT_FORMAT,
                     hostname: "devbox".into(),
+                    instance: "5b0f3c1e-8a2d-4f61-9c47-2e9d1a7b6c30".into(),
                     seq: 17,
                     limits: Limits {
                         max_blocks: 64,

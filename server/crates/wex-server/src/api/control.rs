@@ -127,6 +127,7 @@ async fn handle(
                     api_revision: API_REVISION,
                     snapshot_format: SNAPSHOT_FORMAT,
                     hostname: app.hostname.clone(),
+                    instance: app.instance.clone(),
                     seq: app.events.current_seq(),
                     limits: Limits {
                         max_blocks: app.config.max_blocks,

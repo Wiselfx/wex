@@ -30,6 +30,9 @@ struct WexApp: App {
                     if !hosts.hosts.isEmpty { await ActivityNotifier.shared.requestAuthorization() }
                 }
         }
+        .onChange(of: tailnet.state.isRunning) { _, running in
+            if running { hub.reconnectNow() }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             tailnet.resume()

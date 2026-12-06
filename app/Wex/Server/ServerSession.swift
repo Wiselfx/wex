@@ -12,6 +12,9 @@ final class ServerSession {
     /// Set at connect time; tailnet hosts get a session routed through the in-app node.
     private(set) var endpoint: ServerEndpoint
     private(set) var state: ConnectionState = .connecting
+    /// When a reconnect found the server restarted (its instance changed); cleared by the user.
+    var restartedAt: Date?
+    @ObservationIgnored private var instance: String?
     private(set) var blocks: [BlockInfo] = [] {
         didSet { ActivityNotifier.shared.updateBadge(blocks, host: host.id) }
     }
@@ -68,8 +71,14 @@ final class ServerSession {
         var failures = 0
         while !Task.isCancelled {
             let started = ContinuousClock.now
-            let (reached, reason) = await connect(tailnet: tailnet)
+            let (reached, reason, permanent) = await connect(tailnet: tailnet)
             guard !Task.isCancelled else { break }
+            if permanent {
+                failures = 0
+                state = .halted(reason: reason)
+                await pause(.seconds(24 * 60 * 60))
+                continue
+            }
             if reached, ContinuousClock.now - started > Self.heldLink {
                 failures = 0
                 state = .connecting
@@ -126,9 +135,10 @@ final class ServerSession {
 
     /// One connection: connects, lists, follows events until it ends. Returns whether it
     /// got connected, and why it ended.
-    private func connect(tailnet: Tailnet) async -> (reached: Bool, reason: String) {
+    private func connect(tailnet: Tailnet) async -> (reached: Bool, reason: String, permanent: Bool) {
         if case .connected = state { state = .connecting }
         var reached = false
+        var permanent = false
         var reason = String(localized: "Disconnected")
         do {
             if host.viaTailnet {
@@ -138,6 +148,10 @@ final class ServerSession {
             self.control = control
             let hello = try await control.connect(as: Software(name: "wex-ios", version: Self.appVersion))
             reached = true
+            if !hello.instance.isEmpty {
+                if let instance, instance != hello.instance { restartedAt = .now }
+                instance = hello.instance
+            }
             try await refresh()
             state = .connected(hostname: hello.hostname)
             let keepalive = Task { await Self.keepAlive(control) }
@@ -155,17 +169,33 @@ final class ServerSession {
             }
         } catch {
             reason = error.localizedDescription
-            if host.viaTailnet, error is ClientError {
+            permanent = Self.isPermanent(error)
+            if host.viaTailnet, error is ClientError, !permanent {
                 reason += "\n" + (await probe())
             }
         }
         await control?.close()
         control = nil
-        return (reached, reason)
+        return (reached, reason, permanent)
+    }
+
+    /// Failures that the same attempt would meet again: the user or an admin must act.
+    private static func isPermanent(_ error: any Error) -> Bool {
+        if let error = error as? TailnetError {
+            switch error {
+            case .loginRequired, .approvalRequired: return true
+            case .failed, .timedOut: return false
+            }
+        }
+        if case let .server(failure)? = error as? ClientError {
+            return failure.code == .unsupportedRevision
+        }
+        return false
     }
 
     private func networkChanged(online: Bool) {
         guard online != isOnline else { return }
+        if online, case .halted = state { return }
         isOnline = online
         if online { reconnectNow() }
     }

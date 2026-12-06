@@ -184,6 +184,10 @@ pub struct HelloResult {
     /// The snapshot format this server will send.
     pub snapshot_format: u16,
     pub hostname: String,
+    /// Picked when the server starts: a client that sees it change knows the server
+    /// restarted, and that programs it saw running ended.
+    #[serde(default)]
+    pub instance: String,
     /// Current event sequence number.
     pub seq: u64,
     pub limits: Limits,

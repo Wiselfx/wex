@@ -40,6 +40,11 @@ final class ServerHub {
         }
     }
 
+    /// Every server tries now: the tailnet started running, which may lift a halt.
+    func reconnectNow() {
+        sessions.values.forEach { $0.reconnectNow() }
+    }
+
     private func stop(_ id: UUID) {
         runs.removeValue(forKey: id)?.cancel()
         sessions.removeValue(forKey: id)?.terminals.stopAll()

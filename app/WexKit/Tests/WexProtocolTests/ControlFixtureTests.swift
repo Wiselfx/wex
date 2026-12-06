@@ -43,6 +43,7 @@ struct ControlFixtureTests {
         #expect(hello.seq == 17)
         #expect(hello.limits.scrollbackBytes == 64 << 20)
         #expect(hello.hostname == "devbox")
+        #expect(hello.instance == "5b0f3c1e-8a2d-4f61-9c47-2e9d1a7b6c30")
     }
 
     @Test func uploadResponse() throws {

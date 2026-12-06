@@ -48,6 +48,8 @@ pub struct App {
     pub uploads: upload::Uploads,
     pub downloads: download::Downloads,
     pub hostname: String,
+    /// Random per start; clients compare it across reconnects to notice a restart.
+    pub instance: String,
     /// The address remote clients use (tailnet HTTPS), once known.
     pub url: std::sync::RwLock<Option<String>>,
 }
@@ -65,6 +67,7 @@ impl App {
             tickets: tickets::Tickets::default(),
             idempotency: Default::default(),
             hostname: hostname(),
+            instance: uuid::Uuid::new_v4().to_string(),
             url: Default::default(),
         })
     }
