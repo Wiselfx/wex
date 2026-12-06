@@ -169,6 +169,7 @@ final class TerminalUIView: UIView {
         addGestureRecognizer(TouchDownRecognizer { [weak self] in
             guard let self else { return }
             touchStoppedFling = scrollSurface.isFlinging
+            scrollSurface.touchDown()
             onTouchDown?()
         })
         for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
@@ -182,7 +183,8 @@ final class TerminalUIView: UIView {
         addInteraction(editMenu)
         addInteraction(finder)
         // Two fingers pinch the font size; only one finger scrolls.
-        scrollSurface.panGestureRecognizer.maximumNumberOfTouches = 1
+        scrollSurface.panGestureRecognizer.delegate = self
+        addGestureRecognizer(scrollSurface.panGestureRecognizer)
         scrollSurface.onScroll = { [weak self] in self?.wake() }
         addSubview(scrollSurface)
         for handle in [startHandle, endHandle] {
@@ -216,7 +218,7 @@ final class TerminalUIView: UIView {
         blinkTimer = nil
         guard window != nil else { return }
         metalLayer?.contentsScale = traitCollection.displayScale
-        let link = CADisplayLink(target: self, selector: #selector(tick))
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         link.preferredFrameRateRange = Self.restingRate
         isFastFrames = false
         link.add(to: .main, forMode: .common)
@@ -240,7 +242,11 @@ final class TerminalUIView: UIView {
             let drawable = CGSize(width: bounds.width * scale, height: bounds.height * scale)
             if metalLayer.drawableSize != drawable {
                 metalLayer.drawableSize = drawable
+                // The resized frame shows in the same commit as the layout change (keyboard,
+                // rotation, split): never a stretched or blank frame between them.
+                metalLayer.presentsWithTransaction = true
                 render()
+                metalLayer.presentsWithTransaction = false
             }
         }
         let grid = TerminalSize(
@@ -297,7 +303,9 @@ final class TerminalUIView: UIView {
     private static let restingRate = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
     private static let movingRate = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
 
-    @objc private func tick() {
+    @objc private func tick(_ link: CADisplayLink) {
+        // Motion for the moment this frame appears, not the moment it is prepared.
+        scrollSurface.step(to: link.targetTimestamp)
         if scrollSurface.isMoving != isFastFrames {
             isFastFrames = scrollSurface.isMoving
             displayLink?.preferredFrameRateRange = isFastFrames ? Self.movingRate : Self.restingRate
@@ -324,7 +332,8 @@ final class TerminalUIView: UIView {
             drew = true
         }
         // Sleep when idle so a quiet terminal costs no battery; output and scrolling wake it.
-        if drew || restoring || holdPolicy.isHolding || resizeHold.isHolding || scrollSurface.isMoving {
+        if drew || restoring || holdPolicy.isHolding || resizeHold.isHolding || scrollSurface.isMoving
+            || scrollSurface.isIndicatorShowing {
             idleTicks = 0
         } else {
             idleTicks += 1
@@ -543,6 +552,7 @@ final class TerminalUIView: UIView {
             terminal.scrollViewport(.row(UInt64(placement.top)))
         }
         requestedTop = placement.top
+        scrollSurface.updateIndicator(count: count)
         reportScrolledBack(maxTop - placement.top > Self.scrolledBackRows)
         return placement != previous
     }
@@ -612,6 +622,9 @@ final class TerminalUIView: UIView {
         // A touch that stops a fling only stops it: no keyboard, click or selection.
         if gesture.view === self, touchStoppedFling,
            gesture is UITapGestureRecognizer || gesture is UILongPressGestureRecognizer {
+            return false
+        }
+        if gesture === scrollSurface.panGestureRecognizer, !scrollSurface.shouldBegin(scrollSurface.panGestureRecognizer) {
             return false
         }
         if gesture.view === self, !(gesture is UIPinchGestureRecognizer) {
@@ -741,6 +754,18 @@ final class TerminalUIView: UIView {
         scrollHistory(toRow: Int(clamping: target.offset))
     }
 
+    /// VoiceOver's three-finger swipes page through history: up shows later rows, down
+    /// earlier ones.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard scrollSurface.mode == .history else { return false }
+        switch direction {
+        case .up: scrollHistory(byRows: pageRows)
+        case .down: scrollHistory(byRows: -pageRows)
+        default: return false
+        }
+        return true
+    }
+
     /// Scrolls history by whole rows, animated.
     func scrollHistory(byRows delta: Int) {
         guard let terminal = boundTerminal else { return }
@@ -753,8 +778,7 @@ final class TerminalUIView: UIView {
         let bar = terminal.scrollbar
         let maxTop = max(Int(clamping: bar.total) - Int(clamping: bar.length), 0)
         let top = min(max(row, 0), maxTop)
-        smoothScroll.forget()
-        scrollSurface.setContentOffset(CGPoint(x: 0, y: CGFloat(top) * font.cellHeight), animated: true)
+        scrollSurface.scroll(toRow: top)
         wake()
     }
 

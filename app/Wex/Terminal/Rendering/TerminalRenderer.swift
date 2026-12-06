@@ -80,8 +80,16 @@ final class TerminalRenderer {
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: quads.count)
         }
         encoder.endEncoding()
-        commands.present(drawable)
-        commands.commit()
+        if layer.presentsWithTransaction {
+            // In the current Core Animation transaction, with the layout change that asked
+            // for it: commit, wait until scheduled, then present.
+            commands.commit()
+            commands.waitUntilScheduled()
+            drawable.present()
+        } else {
+            commands.present(drawable)
+            commands.commit()
+        }
     }
 
     /// If the atlas filled up and started over while building, earlier glyphs point at
