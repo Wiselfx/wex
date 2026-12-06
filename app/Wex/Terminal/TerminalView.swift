@@ -46,6 +46,7 @@ struct TerminalView: UIViewRepresentable {
         }
         // Deferred: the view can report while SwiftUI updates it.
         view.onScrolledBack = { [session] value in Task { @MainActor in session.isScrolledBack = value } }
+        view.onEdgeBackground = { [session] color in Task { @MainActor in session.edgeBackground = color } }
         session.scrollToLive = { [weak view] in view?.scrollToLive() }
         container.installKeyBar(KeyBar(session: session, settings: settings) { [weak view, session] in
             session.wantsKeyboard = false

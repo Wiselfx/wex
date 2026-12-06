@@ -59,6 +59,8 @@ final class TerminalSession {
     }
     /// The terminal shows history well above live output.
     var isScrolledBack = false
+    /// The background a program paints along the screen's edges, or the terminal's own.
+    var edgeBackground: RGB?
     /// Returns the terminal to live output.
     @ObservationIgnored var scrollToLive: (() -> Void)?
     /// Gives the terminal keyboard focus (set by the view).

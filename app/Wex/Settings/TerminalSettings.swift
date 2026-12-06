@@ -143,6 +143,11 @@ final class TerminalSettings {
         didSet { defaults.set(tintsWithTheme, forKey: Key.tintsWithTheme) }
     }
 
+    /// The screen around a terminal takes the background a full-screen program paints.
+    var matchesProgramBackgrounds: Bool {
+        didSet { defaults.set(matchesProgramBackgrounds, forKey: Key.matchesProgramBackgrounds) }
+    }
+
     /// The system status bar is hidden over terminals.
     var hidesStatusBar: Bool {
         didSet { defaults.set(hidesStatusBar, forKey: Key.hidesStatusBar) }
@@ -255,6 +260,7 @@ final class TerminalSettings {
         static let colorScheme = "appearance.colorScheme"
         static let tintsWithTheme = "appearance.tintsWithTheme"
         static let hidesStatusBar = "appearance.hidesStatusBar"
+        static let matchesProgramBackgrounds = "appearance.matchesProgramBackgrounds"
         static let darkTheme = "theme.dark"
         static let lightTheme = "theme.light"
         static let importedThemes = "theme.imported"
@@ -304,6 +310,7 @@ final class TerminalSettings {
         animationStyle = defaults.string(forKey: AnimationStyle.key).flatMap(AnimationStyle.init) ?? .snappy
         tintsWithTheme = defaults.bool(forKey: Key.tintsWithTheme)
         hidesStatusBar = defaults.bool(forKey: Key.hidesStatusBar)
+        matchesProgramBackgrounds = defaults.object(forKey: Key.matchesProgramBackgrounds) as? Bool ?? true
         darkTheme = defaults.string(forKey: Key.darkTheme) ?? TerminalTheme.wexDark.name
         lightTheme = defaults.string(forKey: Key.lightTheme) ?? TerminalTheme.wexLight.name
         importedThemes = defaults.dictionary(forKey: Key.importedThemes) as? [String: String] ?? [:]

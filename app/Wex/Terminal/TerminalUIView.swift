@@ -67,6 +67,9 @@ final class TerminalUIView: UIView {
     var onOpenServerLink: ((UInt16, URL) -> Void)?
     /// History is scrolled back more than a few rows from live output, or back at it.
     var onScrolledBack: ((Bool) -> Void)?
+    /// The background along the screen's edges changed (``EdgeBackground``).
+    var onEdgeBackground: ((RGB) -> Void)?
+    private var edgeBackground: RGB?
     private var isScrolledBack = false
     /// The view became first responder.
     var onKeyboardShown: (() -> Void)?
@@ -373,6 +376,11 @@ final class TerminalUIView: UIView {
             }
         }
         colors = renderState.colors
+        let edge = EdgeBackground.color(of: rows, fallback: renderState.colors.background)
+        if edge != edgeBackground {
+            edgeBackground = edge
+            onEdgeBackground?(edge)
+        }
         let cursorMoved = renderState.cursor != cursor
         cursor = renderState.cursor
         if cursorMoved { restartBlink() }

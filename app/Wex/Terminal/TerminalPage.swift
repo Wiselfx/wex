@@ -73,7 +73,8 @@ struct TerminalPage: View {
             }
         }
         .animation(Motion.fading(Motion.pop), value: session.isComposing)
-        .background(Color(theme.background))
+        .background(Color(surround))
+        .animation(Motion.fading(Motion.fade), value: surround)
         .attachmentPickers(source: $session.insertSource) { attachments in
             Task { await session.insert(attachments) }
         } failed: { session.uploadError = $0 }
@@ -199,6 +200,12 @@ struct TerminalPage: View {
     }
 
     private var theme: TerminalTheme { settings.theme(dark: colorScheme == .dark) }
+
+    /// The color around the terminal: the theme's background, or with Match Program
+    /// Backgrounds, the one the program on screen paints.
+    private var surround: RGB {
+        settings.matchesProgramBackgrounds ? session.edgeBackground ?? theme.background : theme.background
+    }
 
     @ViewBuilder private var banner: some View {
         switch session.state {

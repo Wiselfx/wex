@@ -151,6 +151,7 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
             Toggle("Tint with Theme", isOn: $settings.tintsWithTheme)
+            Toggle("Match Program Backgrounds", isOn: $settings.matchesProgramBackgrounds)
             Toggle("Hide Status Bar", isOn: $settings.hidesStatusBar)
             Picker("Animation", selection: $settings.animationStyle) {
                 Text("Snappy").tag(AnimationStyle.snappy)
@@ -160,7 +161,7 @@ struct SettingsView: View {
         } header: {
             Text("Appearance")
         } footer: {
-            Text("Tint with Theme: buttons and controls take the terminal theme's cursor color. Hide Status Bar: over terminals, the clock and signal give their rows to the terminal. Animation: how panes, pages and banners move, open and close; Off shows changes at once. Reduce Motion in the system's settings turns movement into fades.")
+            Text("Tint with Theme: buttons and controls take the terminal theme's cursor color. Match Program Backgrounds: the screen around a terminal takes the background a full-screen program, such as an editor, paints. Hide Status Bar: over terminals, the clock and signal give their rows to the terminal. Animation: how panes, pages and banners move, open and close; Off shows changes at once. Reduce Motion in the system's settings turns movement into fades.")
         }
     }
 
