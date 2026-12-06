@@ -1,3 +1,4 @@
+import Accessibility
 import Ghostty
 import UIKit
 import WexClient
@@ -437,7 +438,7 @@ final class TerminalUIView: UIView {
     private var shownCursor: RenderCursor? {
         cursor.map {
             var shown = preferences.apply(to: $0, focused: isFirstResponder)
-            if UIAccessibility.prefersNonBlinkingTextInsertionIndicator { shown.blinking = false }
+            if AccessibilitySettings.prefersNonBlinkingTextInsertionIndicator { shown.blinking = false }
             return shown
         }
     }
