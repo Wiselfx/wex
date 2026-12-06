@@ -80,7 +80,7 @@ struct WindowTaskbar: View {
                     }
                 }
                 if !isShown {
-                    ActivityDot(state: state(of: window))
+                    status(of: window)
                         .offset(x: -3, y: 3)
                 }
             }
@@ -94,6 +94,17 @@ struct WindowTaskbar: View {
         .accessibilityLabel(window.label)
         .accessibilityAddTraits(isShown ? .isSelected : [])
         .accessibilityHint(window.layout.blocks.count > 1 ? Text("\(window.layout.blocks.count) panes") : Text(""))
+    }
+
+    /// The window's most urgent status: three pulsing dots while it works, else a dot.
+    @ViewBuilder private func status(of window: WindowView) -> some View {
+        let current = state(of: window)
+        if current == .working {
+            WorkingDots()
+                .foregroundStyle(Activity.State.working.color)
+        } else {
+            ActivityDot(state: current)
+        }
     }
 
     /// The most urgent listed status among the window's panes.

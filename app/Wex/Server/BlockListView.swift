@@ -5,15 +5,18 @@ import WexProtocol
 /// focused pane's program, activity, directory), then the terminals in no window. Windows
 /// waiting for the user come first when sorted by activity.
 ///
-/// Top bar: the server's name and one menu (create, activity, connection, sorting). Bottom
-/// bar: Settings, search, and the activity filter.
+/// With the activity filter on, the sections give way to the activity view: one row per
+/// terminal with something to report, grouped by state (waiting, failed, working, done) or
+/// by session, newest first.
+///
+/// Top bar: the server's name and one menu (create, connection, sorting). Bottom bar:
+/// Settings, search, and the activity filter.
 struct BlockListView: View {
     /// Kept connected by ``ServerHub`` whether or not this list is shown.
     let session: ServerSession
     @State private var openBlock: BlockInfo?
     @State private var actionError = ""
     @State private var isShowingError = false
-    @State private var isShowingActivity = false
     @State private var isShowingConnectionInfo = false
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(\.openWindow) private var openWindow
@@ -29,9 +32,15 @@ struct BlockListView: View {
     @State private var newWindowLabel = ""
     @State private var isRenamingWindow = false
     @AppStorage("blocks.sortByActivity") private var sortByActivity = true
-    /// Only windows and terminals with something to report.
+    /// The activity view in place of the sessions.
     @AppStorage("blocks.onlyActivity") private var onlyActivity = false
+    @AppStorage("blocks.activityGrouping") private var grouping = ActivityGrouping.priority
+    /// Idle terminals get a group of their own in the activity view.
+    @AppStorage("blocks.showsIdleInActivity") private var showsIdle = false
     @State private var collapsed: Set<SessionID> = []
+    /// Folded groups of the activity view grouped by priority.
+    @State private var collapsedStates: Set<Activity.State> = []
+    @Namespace private var activitySpace
     @State private var query = ""
     @State private var isShowingSettings = false
     private let host: SavedHost
@@ -79,33 +88,25 @@ struct BlockListView: View {
                     }
                 }
             }
-            ForEach(session.sessions) { item in
-                let windows = shownWindows(item)
-                if !windows.isEmpty || !isFiltering {
-                    Section(isExpanded: expanded(item)) {
-                        ForEach(windows) { window in
-                            windowRow(window, in: item)
-                        }
-                    } header: {
-                        sessionHeader(item)
-                    }
-                }
-            }
-            let detached = sorted(session.detachedBlocks).filter(isShown)
-            if !detached.isEmpty {
-                Section {
-                    rows(detached)
-                } header: {
-                    if !session.sessions.isEmpty {
-                        Text("Terminals")
-                    }
-                }
+            if onlyActivity {
+                activitySections
+            } else {
+                sessionSections
             }
         }
         .animation(Motion.fading(Motion.list), value: session.blocks.map(\.id))
         .animation(Motion.fading(Motion.list), value: session.sessions)
+        .animation(Motion.fading(Motion.list), value: onlyActivity ? activityBlocks.map(\.id) : [])
+        .animation(Motion.fading(Motion.list), value: onlyActivity ? activityBlocks.map(\.activity.effectiveState) : [])
         .overlay {
-            if isConnected, session.blocks.isEmpty {
+            if let emptyReason {
+                Text(emptyReason.text)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                    .transition(.opacity)
+            } else if isConnected, session.blocks.isEmpty {
                 ContentUnavailableView {
                     Label("No Terminals", systemImage: "apple.terminal")
                 } actions: {
@@ -113,6 +114,7 @@ struct BlockListView: View {
                 }
             }
         }
+        .animation(Motion.fading(Motion.fade), value: emptyReason)
         .overlay(alignment: .bottom) {
             UndoCloseBanner(server: session, failed: show)
         }
@@ -132,7 +134,10 @@ struct BlockListView: View {
             ToolbarSpacer(.flexible, placement: .bottomBar)
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
-                activityFilter
+                ActivityEyeButton(
+                    isOn: $onlyActivity, grouping: $grouping, showsIdle: $showsIdle,
+                    attentionCount: attentionCount, markAllRead: session.markAllSeen
+                )
             }
         }
         .sheet(isPresented: $isShowingSettings) { SettingsView() }
@@ -149,13 +154,7 @@ struct BlockListView: View {
         ) { item in
             Button("Close Session", role: .destructive) { Task { await destroy(item) } }
         } message: { item in
-            let ids = item.windows.flatMap(\.layout.blocks)
-            let busy = session.blocks.filter { ids.contains($0.id) && ($0.activity.state == .working || $0.activity.state == .blocked) }
-            if busy.isEmpty {
-                Text("Its \(ids.count) terminals end. This cannot be undone.")
-            } else {
-                Text("Its \(ids.count) terminals end, \(busy.count) of them with a program working or waiting: \(busy.map(\.displayName).joined(separator: ", ")). This cannot be undone.")
-            }
+            closeMessage(item)
         }
         .alert("Rename Session", isPresented: $isRenamingSession) {
             TextField("Label", text: $newSessionLabel)
@@ -188,21 +187,141 @@ struct BlockListView: View {
         .sheet(isPresented: $isShowingConnectionInfo) {
             ConnectionInfoView(session: session)
         }
-        .sheet(isPresented: $isShowingActivity) {
-            ActivityListView(blocks: session.blocks) { block in
-                session.requestFocus(block.id)
+    }
+
+    /// One section per session with a row per window, then the terminals in no window.
+    @ViewBuilder private var sessionSections: some View {
+        ForEach(session.sessions) { item in
+            let windows = shownWindows(item)
+            if !windows.isEmpty || !isFiltering {
+                Section(isExpanded: expanded(item)) {
+                    ForEach(windows) { window in
+                        windowRow(window, in: item)
+                    }
+                } header: {
+                    sessionHeader(item)
+                }
+            }
+        }
+        let detached = sorted(session.detachedBlocks).filter(isShown)
+        if !detached.isEmpty {
+            Section {
+                rows(detached)
+            } header: {
+                if !session.sessions.isEmpty {
+                    Text("Terminals")
+                }
             }
         }
     }
 
-    private func rows(_ blocks: [BlockInfo]) -> some View {
+    /// The activity view: a section per state, or per session.
+    @ViewBuilder private var activitySections: some View {
+        switch grouping {
+        case .priority:
+            ForEach(ActivityGroup.groups(of: searched, showsIdle: showsIdle)) { group in
+                let open = isOpen(group.state)
+                Section {
+                    if open {
+                        rows(group.blocks, activityRows: true)
+                    }
+                } header: {
+                    ActivityGroupHeader(title: group.state.groupTitle, isOpen: open) { toggle(group.state) }
+                }
+            }
+        case .session:
+            ForEach(session.sessions) { item in
+                let blocks = activityBlocks.filter { item.window(of: $0.id) != nil }
+                if !blocks.isEmpty {
+                    Section(isExpanded: expanded(item)) {
+                        rows(blocks, activityRows: true)
+                    } header: {
+                        sessionHeader(item)
+                    }
+                }
+            }
+            let detached = activityBlocks.filter { session.place(of: $0.id) == nil }
+            if !detached.isEmpty {
+                Section {
+                    rows(detached, activityRows: true)
+                } header: {
+                    if !session.sessions.isEmpty {
+                        Text("Terminals")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The blocks that pass the search.
+    private var searched: [BlockInfo] {
+        session.blocks.filter(isShown)
+    }
+
+    /// What the activity view lists, in order: idle blocks only if asked for, the most urgent
+    /// state first, newest first within it.
+    private var activityBlocks: [BlockInfo] {
+        ActivityGroup.listed(searched, showsIdle: showsIdle)
+    }
+
+    private func isOpen(_ state: Activity.State) -> Bool {
+        !collapsedStates.contains(state) || !query.isEmpty
+    }
+
+    private func toggle(_ state: Activity.State) {
+        withAnimation(Motion.moving(Motion.fold)) {
+            collapsedStates.formSymmetricDifference([state])
+        }
+    }
+
+    /// Why the list shows no rows while it is searched or filtered.
+    private var emptyReason: FilteredEmptyReason? {
+        let hasRows = if onlyActivity {
+            !activityBlocks.isEmpty
+        } else {
+            session.sessions.contains { !shownWindows($0).isEmpty } || !session.detachedBlocks.filter(isShown).isEmpty
+        }
+        let isOffline = switch session.state {
+        case .reconnecting, .halted: true
+        case .connecting, .connected: false
+        }
+        return FilteredEmptyReason(hasRows: hasRows, isSearching: !query.isEmpty, isOnlyActivity: onlyActivity, isOffline: isOffline)
+    }
+
+    /// The confirmation text for closing a session: how many terminals end, what state they
+    /// are in, and which programs are running.
+    private func closeMessage(_ item: SessionView) -> Text {
+        let ids = Set(item.windows.flatMap(\.layout.blocks))
+        let affected = session.blocks.filter { ids.contains($0.id) }
+        let tally = ActivityTally(blocks: affected, unread: Set(affected.filter { ledger.needsAttention($0) }.map(\.id)))
+        let running = affected.filter { [.working, .blocked].contains($0.activity.effectiveState) }.map(\.displayName)
+        guard let counts = tally.phrase else {
+            return Text("Its \(ids.count) terminals end. This cannot be undone.")
+        }
+        if running.isEmpty {
+            return Text("Its \(ids.count) terminals end, among them \(counts). This cannot be undone.")
+        }
+        return Text("Its \(ids.count) terminals end, among them \(counts). Running now: \(running.formatted(.list(type: .and))). This cannot be undone.")
+    }
+
+    /// Rows for `blocks`: the normal row, or the activity row.
+    private func rows(_ blocks: [BlockInfo], activityRows: Bool = false) -> some View {
         ForEach(blocks) { block in
             Button {
                 openBlock = block
             } label: {
-                BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys), needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block))
+                if activityRows {
+                    ActivityRow(
+                        block: block, sessionLabel: grouping == .priority ? session.place(of: block.id)?.session.label : nil,
+                        needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block),
+                        isOpen: session.shownBlock == block.id
+                    )
+                } else {
+                    BlockRow(block: block, forwarded: Set(session.forwardedPorts.keys), needsAttention: ledger.needsAttention(block), isMuted: ledger.isMuted(block))
+                }
             }
             .foregroundStyle(.primary)
+            .modifier(ActivityRowGlide(block: block.id, namespace: activitySpace, isActive: activityRows))
             .swipeActions {
                 Button("Close", systemImage: "xmark", role: .destructive) { Task { await close(block) } }
                 Button("Rename", systemImage: "pencil") { startRename(block) }
@@ -338,7 +457,7 @@ struct BlockListView: View {
         }
     }
 
-    /// Create, activity, connection and sorting.
+    /// Create, connection and sorting; Mark All as Read.
     private var serverMenu: some View {
         Menu {
             Section {
@@ -349,7 +468,6 @@ struct BlockListView: View {
             }
             .disabled(!isConnected)
             Section {
-                Button("Activity…", systemImage: "bell") { isShowingActivity = true }
                 Button("Mark All as Read", systemImage: "checkmark.circle") { session.markAllSeen() }
                     .disabled(attentionCount == 0)
                 Toggle("Sort by Activity", systemImage: "arrow.up.arrow.down", isOn: $sortByActivity)
@@ -364,22 +482,13 @@ struct BlockListView: View {
         .menuOrder(.fixed)
     }
 
-    /// Shows only what has something to report; the count of what needs the user rides on it.
-    private var activityFilter: some View {
-        Button(onlyActivity ? "Show All" : "Show Only Activity", systemImage: onlyActivity ? "eye.fill" : "eye") {
-            withAnimation(Motion.fading(Motion.fade)) { onlyActivity.toggle() }
-        }
-        .badge(attentionCount)
-        .accessibilityValue(attentionCount > 0 ? Text("\(attentionCount) need attention") : Text(""))
-    }
+    private var isFiltering: Bool { !query.isEmpty }
 
-    private var isFiltering: Bool { onlyActivity || !query.isEmpty }
-
-    /// The session's windows that pass the search and the activity filter, sorted.
+    /// The session's windows that pass the search, sorted.
     private func shownWindows(_ item: SessionView) -> [WindowView] {
         let windows = item.windows.filter { window in
             window.layout.blocks.contains { id in session.blocks.first { $0.id == id }.map { isShown($0) } ?? false }
-                || !query.isEmpty && window.label.localizedStandardContains(query) && !onlyActivity
+                || !query.isEmpty && window.label.localizedStandardContains(query)
         }
         guard sortByActivity else { return windows }
         return windows.enumerated().sorted { a, b in
@@ -392,11 +501,8 @@ struct BlockListView: View {
         window.layout.blocks.compactMap { id in session.blocks.first { $0.id == id } }.map(Self.rank).max() ?? 0
     }
 
-    /// Passes the search (name, program, directory) and the activity filter.
+    /// Passes the search (name, program, directory).
     private func isShown(_ block: BlockInfo) -> Bool {
-        if onlyActivity, !(ledger.needsAttention(block) || block.activity.state == .working || block.activity.state == .blocked) {
-            return false
-        }
         guard !query.isEmpty else { return true }
         return [block.displayName, block.process, block.pwd].contains { $0.localizedStandardContains(query) }
     }

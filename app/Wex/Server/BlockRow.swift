@@ -77,8 +77,10 @@ struct BlockRow: View {
                     .foregroundStyle(.secondary)
                 }
                 if let progress = block.activity.progress {
-                    ProgressView(value: Double(progress), total: 100)
-                        .tint(block.activity.failed ? .red : .accentColor)
+                    ProgressRail(
+                        fraction: Double(progress) / 100, tint: block.activity.failed ? .red : .accentColor,
+                        sheen: block.activity.effectiveState == .working
+                    )
                 }
             }
         }

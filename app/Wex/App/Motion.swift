@@ -49,6 +49,12 @@ enum Motion {
     static let notice = Animation.spring(response: 0.5, dampingFraction: 0.85)
     /// A group of rows folding open or shut, its chevron turning with it.
     static let fold = Animation.easeInOut(duration: 0.28)
+    /// The list swapping between the terminals and the activity view: a soft spring, a small bounce.
+    static let swap = Animation.spring(response: 0.5, dampingFraction: 0.85)
+    /// A one-line status message changing its text.
+    static let capsule = Animation.easeInOut(duration: 0.35)
+    /// A one-line status message appearing with its row.
+    static let reveal = Animation.easeOut(duration: 0.35)
 
     // Marquee: one line of text wider than its place scrolls once, linearly, then rests.
 

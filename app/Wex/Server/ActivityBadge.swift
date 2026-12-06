@@ -9,8 +9,7 @@ struct ActivityBadge: View {
         if let label {
             HStack(spacing: 4) {
                 if isWorking {
-                    ProgressView()
-                        .controlSize(.mini)
+                    WorkingDots()
                 } else {
                     Image(systemName: symbol)
                         .imageScale(.small)

@@ -13,6 +13,17 @@ extension Activity.State {
         }
     }
 
+    /// The heading of the state's group in the activity view.
+    var groupTitle: LocalizedStringKey {
+        switch self {
+        case .blocked: "Waiting"
+        case .error: "Failed"
+        case .working: "Working"
+        case .done: "Done"
+        case .idle: "Idle"
+        }
+    }
+
     var color: Color {
         switch self {
         case .blocked: .orange
