@@ -139,7 +139,8 @@ jobs:
           set -o pipefail
           cargo build --locked -p wex-server --no-default-features --manifest-path server/Cargo.toml
           server/target/debug/wex-server --listen tcp://127.0.0.1:7681 --command /bin/zsh > "$RUNNER_TEMP/tour-server.log" 2>&1 &
-          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in sorted(d.items(), reverse=True) if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          # A plain iPhone (Pro first): the folding model lays chrome out in a side column.
+          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; xs=[x for k,v in sorted(d.items(), reverse=True) if "iOS" in k for x in v if x["name"].startswith("iPhone") and "Duo" not in x["name"]]; print(next((x["udid"] for x in xs if x["name"].endswith("Pro")), xs[0]["udid"]))')
           TEST_RUNNER_WEX_TOUR_URL=http://127.0.0.1:7681 xcodebuild test \
             -project app/Wex.xcodeproj -scheme Wex -destination "id=$SIM" \
             -resultBundlePath "$RUNNER_TEMP/tour.xcresult" \

@@ -27,15 +27,17 @@ final class ScreenTour: XCTestCase {
         sleep(2)
         shot("04-after-new-session")
 
-        if !app.otherElements["Terminal"].firstMatch.exists {
+        if !terminal.exists {
             tap(app.cells.element(boundBy: 1))
             sleep(2)
         }
         shot("05-terminal")
 
-        app.otherElements["Terminal"].firstMatch.tap()
+        tap(terminal)
         sleep(1)
-        app.typeText("ls -la /\n")
+        // The keyboard's first-use sheet (swipe typing) covers the bar until dismissed.
+        tap(app.buttons["Continue"].firstMatch)
+        if terminal.exists { terminal.typeText("ls -la /\n") }
         sleep(1)
         shot("06-terminal-keyboard")
 
@@ -52,16 +54,21 @@ final class ScreenTour: XCTestCase {
         shot("10-palette")
         tap(app.buttons["Close"].firstMatch)
 
-        app.otherElements["Terminal"].firstMatch.swipeDown()
+        if terminal.exists { terminal.swipeDown() }
         sleep(1)
         shot("11-scrolled")
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["BackButton"].firstMatch)
+        sleep(1)
+        tap(app.buttons["BackButton"].firstMatch)
         sleep(1)
         tap(app.buttons["Settings"].firstMatch)
         sleep(1)
         shot("12-settings")
     }
+
+    /// The terminal: a text view labelled "Terminal" (it takes keyboard input).
+    private var terminal: XCUIElement { app.textViews["Terminal"].firstMatch }
 
     private func tap(_ element: XCUIElement, or fallback: XCUIElement? = nil) {
         if element.waitForExistence(timeout: 3) {
