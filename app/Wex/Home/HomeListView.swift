@@ -128,6 +128,8 @@ struct HomeListView: View {
             DelayedAppearance(delay: .milliseconds(300)) {
                 OfflineBlock(viaTailnet: shown.contains { $0.host.viaTailnet })
             }
+            // The host headers stay under it; their menus (Reconnect, Edit Host) stay reachable.
+            .allowsHitTesting(false)
         } else if let reason = hostReason(shown) {
             ListMessage(reason.text)
         } else if let reason = activityReason(shown) {

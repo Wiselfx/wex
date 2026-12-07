@@ -12,7 +12,6 @@ struct SessionSection<Content: View>: View {
 
     @Environment(HomeFolds.self) private var folds
     @Environment(HomeCommands.self) private var commands
-    private let ledger = ActivityLedger.shared
 
     var body: some View {
         let isFolded = folds.isFolded(key) && !isSearching
