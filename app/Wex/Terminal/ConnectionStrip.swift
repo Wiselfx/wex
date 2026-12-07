@@ -17,11 +17,11 @@ struct ConnectionStrip: View {
     private static let backThreshold: TimeInterval = 1
 
     var body: some View {
-        let message = message(at: now)
+        let shown = message(at: now)
         Group {
-            if let message {
+            if let shown {
                 Button(action: showInfo) {
-                    Label(message.text, systemImage: message.symbol)
+                    Label(shown.text, systemImage: shown.symbol)
                         .font(.footnote.weight(.medium))
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -34,7 +34,7 @@ struct ConnectionStrip: View {
                 .transition(.moving(.scale(scale: 0.85).combined(with: .opacity)))
             }
         }
-        .animation(Motion.fading(Motion.notice), value: message?.symbol)
+        .animation(Motion.fading(Motion.notice), value: shown?.symbol)
         .task(id: [server.downSince, server.recoveredAt, isStreamDown ? .distantPast : nil]) {
             while !Task.isCancelled {
                 now = .now

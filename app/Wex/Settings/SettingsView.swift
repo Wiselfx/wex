@@ -6,7 +6,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(TerminalSettings.self) private var settings
     @Environment(Tailnet.self) private var tailnet
-    @Environment(ServerHub.self) private var hub
+    @Environment(ServerHub.self) private var servers
     @State private var copiedDebugInfo = 0
     @Environment(\.dismiss) private var dismiss
     @AppStorage(LinkPolicy.appLinksKey) private var appLinks = LinkPolicy.appLinks
@@ -323,7 +323,7 @@ struct SettingsView: View {
         Section("About") {
             LabeledContent("Version", value: version)
             Button("Copy Debug Info", systemImage: "doc.on.doc") {
-                UIPasteboard.general.string = DebugReport.text(servers: Array(hub.sessions.values), tailnet: tailnet, settings: settings)
+                UIPasteboard.general.string = DebugReport.text(servers: Array(servers.sessions.values), tailnet: tailnet, settings: settings)
                 copiedDebugInfo += 1
             }
             .sensoryFeedback(.success, trigger: copiedDebugInfo)
