@@ -83,8 +83,8 @@ struct Marquee<Content: View>: View {
 
     /// Overflows, motion allowed: both copies in a row, offset by the pass, faded at the edges.
     private var scrolling: some View {
-        let layout = metrics
-        let fraction = layout.fadeFraction
+        let metrics = metrics
+        let fraction = metrics.fadeFraction
         return HStack(spacing: Motion.marqueeGap) {
             natural
             content
@@ -93,11 +93,11 @@ struct Marquee<Content: View>: View {
                 .accessibilityHidden(true)
         }
         .keyframeAnimator(initialValue: 0.0, trigger: passes) { row, progress in
-            row.offset(x: -progress * layout.travel)
+            row.offset(x: -progress * metrics.travel)
         } keyframes: { _ in
             MoveKeyframe(0)
             LinearKeyframe(0, duration: Motion.marqueeHold)
-            LinearKeyframe(1, duration: layout.duration)
+            LinearKeyframe(1, duration: metrics.duration)
             MoveKeyframe(0)
         }
         .frame(width: 0, alignment: .leading)
