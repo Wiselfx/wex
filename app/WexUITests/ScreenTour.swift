@@ -60,19 +60,42 @@ final class ScreenTour: XCTestCase {
         shot("11-scrolled")
 
         tap(app.buttons["BackButton"].firstMatch)
+        sleep(2)
+        shot("12-home")
+
+        tap(app.buttons["Activity"].firstMatch)
         sleep(1)
+        shot("13-activity")
+        tap(app.buttons["Activity"].firstMatch)
+        sleep(1)
+
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session-tab-'")).firstMatch
+        if row.waitForExistence(timeout: 3) {
+            row.swipeLeft()
+            sleep(1)
+            shot("14-swipe-tray")
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            sleep(1)
+        }
+
+        tap(app.buttons["Search"].firstMatch)
+        sleep(1)
+        shot("15-search")
+        tap(app.buttons["Dismiss search"].firstMatch)
+        sleep(1)
+
         tap(app.buttons["Settings"].firstMatch)
         sleep(1)
-        shot("12-settings")
+        shot("16-settings")
 
         tap(app.buttons["Interface"].firstMatch, or: app.staticTexts["Interface"].firstMatch)
         sleep(1)
-        shot("13-settings-interface")
+        shot("17-settings-interface")
         tap(app.navigationBars.buttons.element(boundBy: 0))
         sleep(1)
         tap(app.buttons["Terminal"].firstMatch, or: app.staticTexts["Terminal"].firstMatch)
         sleep(1)
-        shot("14-settings-terminal")
+        shot("18-settings-terminal")
     }
 
     /// The terminal on screen: a text view labelled "Terminal" (it takes keyboard input).
