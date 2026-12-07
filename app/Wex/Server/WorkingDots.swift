@@ -14,7 +14,7 @@ struct WorkingDots: View {
     private static let rise: CGFloat = 1.5
 
     var body: some View {
-        let isMoving = Motion.scrolls(reduceMotion: reduceMotion, style: style)
+        let isMoving = Motion.loops(reduceMotion: reduceMotion, style: style)
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isMoving)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: Self.spacing) {

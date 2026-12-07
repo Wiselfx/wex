@@ -80,6 +80,12 @@ enum Motion {
     /// Pause between one piece of a glass row returning and the next.
     static let chromeStagger = Duration.milliseconds(150)
 
+
+    /// Whether looping motion (a sheen, pulsing dots) may play: neither Reduce Motion nor
+    /// Animation Off is set.
+    static func loops(reduceMotion: Bool, style: AnimationStyle) -> Bool {
+        !reduceMotion && style != .off
+    }
 }
 
 extension AnyTransition {

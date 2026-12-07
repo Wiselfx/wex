@@ -43,7 +43,7 @@ struct ProgressRail: View {
     }
 
     private var isSweeping: Bool {
-        sheen && Motion.scrolls(reduceMotion: reduceMotion, style: style)
+        sheen && Motion.loops(reduceMotion: reduceMotion, style: style)
     }
 }
 
